@@ -4,6 +4,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 class ForecastRepository(
     private val client: OpenMeteoClient,
@@ -40,8 +43,25 @@ class ForecastRepository(
                         listOf(ForecastIssue.SEA_UNAVAILABLE) else emptyList(),
                 )
             } ?: base
-            LocationForecast(location, base, beach)
+            val localWeather = base.inZone(location.area.zone)
+            LocationForecast(location, localWeather,
+                if (beach === base) localWeather else beach.inZone(location.area.zone))
         }
+    }
+
+    // Both endpoints use UTC. Apply the offset for each instant, including across clock changes.
+    // All catalog locations have their complete daylight period within the same UTC calendar date.
+    private fun ActivityForecastData.inZone(zone: ZoneId): ActivityForecastData {
+        fun LocalDateTime.local() = atOffset(ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDateTime()
+        val bounds = hours.distinctBy { it.time.toLocalDate() }.associate {
+            it.time.toLocalDate() to (it.sunrise?.local() to it.sunset?.local())
+        }
+        return copy(hours = hours.mapNotNull { hour ->
+            val localTime = hour.time.local()
+            // UTC evening may already be tomorrow. Never carry yesterday's sun times into that day.
+            val (sunrise, sunset) = bounds[localTime.toLocalDate()] ?: return@mapNotNull null
+            hour.copy(time = localTime, sunrise = sunrise, sunset = sunset)
+        })
     }
 
     private fun weatherData(data: CachedForecast?): ActivityForecastData =

@@ -38,6 +38,19 @@ internal sealed interface DetailTarget {
     data class Hour(val time: LocalDateTime) : DetailTarget
 }
 
+@Composable
+internal fun DaylightConditions(summary: DayWeatherSummary, activity: ActivityType) {
+    val strings = LocalUiStrings.current
+    val sea = summary.sea
+    val conditions = when {
+        sea != null -> localizedString(R.string.daylight_sea, strings(sea.water), strings(sea.waves))
+        activity == ActivityType.HIKING -> localizedString(R.string.daylight_sky,
+            strings(summary.clouds), strings(summary.visibility))
+        else -> return
+    }
+    Text(conditions, style = MaterialTheme.typography.bodySmall)
+}
+
 /** Same reading order as an overview card: rating, context, conditions, warning, then the best window. */
 @Composable
 internal fun DayOverview(
@@ -79,6 +92,7 @@ internal fun DayOverview(
             dayWarning?.let { warning ->
                 WarningLine(primaryPeriod?.let(strings::warningPeriod) ?: strings(warning), warning)
             }
+            summary?.let { DaylightConditions(it, outlook.activity) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(

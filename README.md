@@ -14,9 +14,9 @@ Older builds signed with another key require uninstalling first, which removes l
 
 ## Use
 
-1. Choose **Beach** or **Walk** (in Spanish, *Playita* and *Paseíto*) and a date. Locations rank by their whole-day comfort; Gijón, Oviedo, and Avilés appear first in that fixed order, followed by the ten highest-ranked remaining locations without duplicates. After sunset the app opens on tomorrow; today stays available in the date strip.
-2. The app opens on **Week**, the first chip in the date strip, showing every location across the next seven days as coloured cells, with the best place and day called out on top. If nothing looks Good, it offers the other activity. Tap a cell to open that place on that day; Back returns to the week.
-3. Each card shows its comfort rating, essential conditions rounded to whole degrees, its best three-hour window and the most important timed warning. Coastal Beach cards show air and water temperatures plus waves; inland estimates are clearly labelled.
+1. Choose **Beach** or **Walk** (in Spanish, *Playita* and *Paseíto*). Tap the place name and choose a location in Asturias, Gran Canaria or Spain. The app remembers the area and ranks its locations by their best day this week.
+2. The week opens on a recommended place. Tap a cell for the day's details and use Back to return. Gran Canaria also has a weekly comparison grid for the island, with the top ten places shown first.
+3. Beach shows the named beach, estimated sea surface temperature and waves. Walk shows cloud cover and visibility. The best three hours are highlighted separately from the daylight summary.
 4. Tap a location for its 7-day chart, hourly results with the best three hours highlighted, and score explanations. Tap the place name to switch to another location without going back. Date and activity changes keep that location open.
 5. Use **Refresh** to bypass the one-hour forecast cache. If updating fails, saved data is used for at most 12 hours and clearly labelled.
 6. The app follows English or Spanish system language by default. Open **Settings** to override it; the choice is saved on the phone. Light and dark system themes are supported.
@@ -24,7 +24,27 @@ Older builds signed with another key require uninstalling first, which removes l
 
 Dates three through six use rating bands on cards and charts, with exact heuristic scores available only inside calculation details. Dates seven days away and later are lower-confidence outlooks that also hide exact scores and best-window timing.
 
-Locations: Gijón, Oviedo, Avilés, Luanco, Llanes, Ribadesella, Candás, Luarca,
+**Gran Canaria** uses Canary Islands time. On phones set to Atlantic/Canary it is the default area until you pick another one.
+Walk includes Tejeda, Artenara, Teror, Firgas, Fataga, Santa Lucía de Tirajana, Agüimes, Valsequillo,
+Santa Brígida, Vega de San Mateo and the ten coastal locations below.
+
+| Walk | Beach |
+| --- | --- |
+| Las Palmas de Gran Canaria | Las Canteras |
+| Arucas | El Puertillo |
+| Gáldar | Sardina del Norte |
+| Agaete | Las Nieves |
+| La Aldea de San Nicolás | La Aldea |
+| Puerto de Mogán | Playa de Mogán |
+| Arguineguín | Las Marañuelas |
+| Arinaga | Playa de Arinaga |
+| Ingenio | El Burrero |
+| Telde | Melenara |
+
+Coordinates from [GeoNames](https://www.geonames.org/) (CC BY 4.0), [AEMET beach forecasts](https://www.aemet.es/es/eltiempo/prediccion/playas) and the existing Las Canteras reference.
+[Open-Meteo marine forecasts](https://open-meteo.com/en/docs/marine-weather-api) represent nearby sea conditions. Local shelter, breaking waves and currents may differ. Check the flags and local advice before swimming.
+
+**Asturias** includes Gijón, Oviedo, Avilés, Luanco, Llanes, Ribadesella, Candás, Luarca,
 Cangas de Onís, Salinas, Cudillero, Tapia de Casariego, Villaviciosa, Somiedo, and Redes.
 
 Beach uses weather and available sea data from one named coastal reference:

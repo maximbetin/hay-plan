@@ -8,8 +8,12 @@ import java.time.ZoneId
 data class Coordinates(val latitude: Double, val longitude: Double)
 data class CoastalReference(val name: String, val coordinates: Coordinates)
 
-/** How the place picker groups the catalog: home region first, then the rest of Spain. */
-enum class PlaceArea { ASTURIAS, SPAIN }
+/** Each comparison uses one local calendar, even when the phone is in another time zone. */
+enum class PlaceArea(val zone: ZoneId) {
+    ASTURIAS(ZoneId.of("Europe/Madrid")),
+    GRAN_CANARIA(ZoneId.of("Atlantic/Canary")),
+    SPAIN(ZoneId.of("Europe/Madrid")),
+}
 
 data class HayPlanLocation(
     val id: String,
@@ -22,7 +26,7 @@ data class HayPlanLocation(
 )
 
 object LocationCatalog {
-    val zone: ZoneId = ZoneId.of("Europe/Madrid")
+    val zone: ZoneId = PlaceArea.ASTURIAS.zone
     val locations = listOf(
         HayPlanLocation(
             id = "gijon",
@@ -192,13 +196,6 @@ object LocationCatalog {
             coordinates = Coordinates(43.31283, -1.97499), area = PlaceArea.SPAIN,
             coast = CoastalReference("La Concha", Coordinates(43.3176, -1.9865)),
         ),
-        // Canary Islands clocks run an hour behind; like every place here, times are shown in
-        // Europe/Madrid (peninsular) time.
-        HayPlanLocation(
-            id = "las-palmas", name = "Las Palmas de Gran Canaria", region = "Canarias",
-            coordinates = Coordinates(28.10178, -15.41573), area = PlaceArea.SPAIN,
-            coast = CoastalReference("Las Canteras", Coordinates(28.1396, -15.4366)),
-        ),
         HayPlanLocation(
             id = "tenerife", name = "Tenerife", region = "Canarias",
             // Santa Cruz is the reference town; the south of the island is often sunnier.
@@ -206,7 +203,45 @@ object LocationCatalog {
             weatherReference = "Santa Cruz de Tenerife",
             coast = CoastalReference("Las Teresitas", Coordinates(28.5085, -16.1860)),
         ),
+        // Gran Canaria. Town centres from GeoNames (CC BY 4.0, https://www.geonames.org/).
+        // Beach references from AEMET (https://www.aemet.es/es/eltiempo/prediccion/playas)
+        // except Las Canteras (existing reference), Las Marañuelas and Mogán (GeoNames).
+        granCanaria("las-palmas", "Las Palmas de Gran Canaria", 28.10178, -15.41573,
+            CoastalReference("Las Canteras", Coordinates(28.1396, -15.4366))),
+        granCanaria("arucas", "Arucas", 28.11983, -15.52325,
+            CoastalReference("El Puertillo", Coordinates(28.15000, -15.53556))),
+        granCanaria("galdar", "Gáldar", 28.14701, -15.65020,
+            CoastalReference("Sardina del Norte", Coordinates(28.15194, -15.69611))),
+        granCanaria("agaete", "Agaete", 28.10023, -15.69998,
+            CoastalReference("Las Nieves", Coordinates(28.10083, -15.71028))),
+        granCanaria("la-aldea", "La Aldea de San Nicolás", 27.98910, -15.78126,
+            CoastalReference("La Aldea", Coordinates(28.00639, -15.81722))),
+        granCanaria("puerto-de-mogan", "Puerto de Mogán", 27.81792, -15.76540,
+            CoastalReference("Playa de Mogán", Coordinates(27.81801, -15.76287))),
+        granCanaria("arguineguin", "Arguineguín", 27.75647, -15.68079,
+            CoastalReference("Las Marañuelas", Coordinates(27.75915, -15.68215))),
+        granCanaria("arinaga", "Arinaga", 27.85824, -15.39408,
+            CoastalReference("Playa de Arinaga", Coordinates(27.85694, -15.39750))),
+        granCanaria("ingenio", "Ingenio", 27.91855, -15.43433,
+            CoastalReference("El Burrero", Coordinates(27.91111, -15.38750))),
+        granCanaria("telde", "Telde", 27.99243, -15.41915,
+            CoastalReference("Melenara", Coordinates(27.98750, -15.37583))),
+        granCanaria("aguimes", "Agüimes", 27.90539, -15.44609),
+        granCanaria("santa-lucia", "Santa Lucía de Tirajana", 27.91174, -15.54071),
+        granCanaria("fataga", "Fataga", 27.88718, -15.56454),
+        granCanaria("tejeda", "Tejeda", 27.99508, -15.61543),
+        granCanaria("artenara", "Artenara", 28.02055, -15.64693),
+        granCanaria("teror", "Teror", 28.06062, -15.54909),
+        granCanaria("firgas", "Firgas", 28.10711, -15.56299),
+        granCanaria("vega-de-san-mateo", "Vega de San Mateo", 28.00892, -15.53330),
+        granCanaria("valsequillo", "Valsequillo", 27.98562, -15.49725),
+        granCanaria("santa-brigida", "Santa Brígida", 28.03197, -15.50425),
     )
+
+    private fun granCanaria(id: String, name: String, latitude: Double, longitude: Double,
+                           coast: CoastalReference? = null) =
+        HayPlanLocation(id, name, "Gran Canaria", Coordinates(latitude, longitude), coast,
+            area = PlaceArea.GRAN_CANARIA)
 }
 
 data class ForecastSourceStatus(

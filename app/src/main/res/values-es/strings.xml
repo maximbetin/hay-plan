@@ -50,6 +50,12 @@
     <string name="change_place">Cambiar de lugar</string>
     <string name="choose_place">Elige un lugar</string>
     <string name="area_asturias">Asturias</string>
+    <string name="area_gran_canaria">Gran Canaria</string>
+    <string name="canary_time">Hora canaria</string>
+    <string name="compare_island">Comparar en Gran Canaria</string>
+    <string name="daylight_sea">Agua %1$s · Olas %2$s</string>
+    <string name="daylight_sky">Nubes %1$s · Visibilidad %2$s</string>
+    <string name="sea_estimate">Los datos del mar son estimaciones de la zona. Antes de nadar, comprueba la bandera y las condiciones de la playa.</string>
     <string name="area_spain">España</string>
 
     <plurals name="good_daylight_hours">

@@ -7,7 +7,8 @@ probability that an activity will be safe or enjoyable.
 
 ## Whole day versus best window
 
-1. Select the date in Europe/Madrid. Keep only complete daylight hours, entirely
+1. Select the date in the area's time zone (Atlantic/Canary for Gran Canaria,
+   Europe/Madrid for Asturias and the Spain group). Keep only complete daylight hours, entirely
    inside sunrise/sunset. Today also excludes already-started hours.
 2. Score every eligible hour independently. Walk normalizes its required factors to
    100. Beach keeps optional sea points unsupported when missing and therefore uses
@@ -51,10 +52,15 @@ Excellent 90–100. Detail views also count hours rated Good or better (score >=
 ## Inspecting the score
 
 The app opens on a single weekly recommendation for Beach or Walk. The place picker at the top
-groups places into Asturias and the rest of Spain, each ranked by its best day. Coastal places
+groups places into Asturias, Gran Canaria and Spain, each ranked by its best day. Coastal places
 are offered for both activities; inland towns (Oviedo, Madrid, Bilbao, Granada, Sevilla...) only for
-Walk, since they have no beach. Every time is Europe/Madrid time, including the Canary Islands,
-whose clocks run an hour behind. The main view has no separate day ranking or date
+Walk, since they have no beach. Both Open-Meteo endpoints return UTC. Join the sea and
+weather data by UTC timestamp, then convert each hour, sunrise and sunset to the area's
+time zone with the offset for that instant. This also handles weeks spanning a clock change.
+All catalog daylight intervals lie inside a single UTC date. The time shown for the last
+update follows the same area. Daily notifications stay on Asturias time.
+
+The main view has no separate day ranking or date
 strip; tapping a weekly cell opens that place and day. The detail shows its day rating and
 best three-hour window, then hourly assessments, then the seven-day chart. Source and forecast
 explanations sit at the bottom.
@@ -62,10 +68,17 @@ explanations sit at the bottom.
 The week scores today through day six for every location. Each location's best day is
 chosen by rating band, then sea-data coverage, then the exact score where one is shown (days
 zero to two), then the earliest date, so a hidden later-day score never beats a visible one.
-The default place is the best pickable location in the current group (Asturias until the user
-picks a place elsewhere) for the selected activity, and the headline shows its best day and
+The app remembers the last area picked. Without a saved area it uses Gran Canaria on
+devices set to Atlantic/Canary and Asturias elsewhere. The default place is the best
+pickable location in the current group for the selected activity, and the headline shows its best day and
 primary warning. Switching activity resets to that activity's own recommendation within the
 same group. After today's daylight ends, today's column is omitted.
+Gran Canaria also shows the area's ranked weekly rows, with the selected place shown once
+above the comparison. The first ten are visible by default. Beach shows the daylight sea
+surface temperature range and maximum forecast significant wave height. Walk shows
+average cloud cover and minimum visibility. These summaries use the entire assessed
+daylight period, even when the highlighted three-hour window is shorter. They do not
+change the score or predict swimming safety or photographic light.
 Cells show exact scores for days zero to two and one to five rating dots for days three to
 six; "!" marks a severe warning only on a cell rated Good or better, where colour would hide it.
 

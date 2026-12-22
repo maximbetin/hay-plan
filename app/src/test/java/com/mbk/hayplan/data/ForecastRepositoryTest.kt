@@ -6,6 +6,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
+import java.time.LocalDateTime
 import com.mbk.hayplan.domain.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +35,42 @@ class ForecastRepositoryTest {
         assertEquals(2, calls.size)
         repository.load(forceRefresh = true)
         assertEquals(4, calls.size)
+    }
+
+    @Test fun `UTC batch joins sea before applying the local daylight offset`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val client = OpenMeteoClient(ForecastCache(temporary.root, clock)) { url -> calls += url; response(url) }
+        val island = LocationCatalog.locations.single { it.id == "agaete" }
+        val (mainland, canary) = ForecastRepository(client, listOf(location, island)).load()
+        assertEquals(2, calls.size)
+        assertTrue(calls.all { it.contains("timezone=GMT") })
+        val hour = canary.beach.hours.first()
+        assertEquals(LocalDateTime.parse("2026-09-02T10:00"), hour.time)
+        assertEquals(hour.time.plusHours(1), mainland.beach.hours.first().time)
+        assertEquals(hour.time.minusHours(1), hour.sunrise)
+        assertEquals(hour.time.plusHours(11), hour.sunset)
+        assertEquals(21.0, hour.seaTemperatureC!!, 0.001)
+        assertNull(canary.weather.hours.first().seaTemperatureC)
+    }
+
+    @Test fun `Canary daylight uses the correct offset on both sides of the autumn clock change`() = runBlocking {
+        val island = LocationCatalog.locations.single { it.id == "tejeda" }
+        val client = OpenMeteoClient(ForecastCache(temporary.root, clock)) {
+            """{"daily":{"time":["2026-10-24","2026-10-25"],
+                "sunrise":["2026-10-24T07:05","2026-10-25T07:06"],
+                "sunset":["2026-10-24T18:20","2026-10-25T18:19"]},
+                "hourly":{"time":["2026-10-24T09:00","2026-10-24T23:00","2026-10-25T09:00"]}}"""
+        }
+        val (before, midnight, after) = ForecastRepository(client, listOf(island)).load().single().weather.hours
+        assertEquals(10, before.time.hour)
+        assertEquals(9, after.time.hour)
+        assertEquals(8, before.sunrise!!.hour)
+        assertEquals(7, after.sunrise!!.hour)
+        assertEquals(LocalDateTime.parse("2026-10-25T00:00"), midnight.time)
+        assertEquals(after.sunrise, midnight.sunrise)
+        assertEquals(after.sunset, midnight.sunset)
+        assertFalse(midnight.isDaylight)
+        assertTrue(before.isDaylight && after.isDaylight)
     }
 
     @Test fun `inland town supports both activities without any marine request or invented sea data`() = runBlocking {

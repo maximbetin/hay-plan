@@ -66,6 +66,7 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -94,7 +95,7 @@ fun HayPlanApp() {
             initializer {
                 HayPlanViewModel(ForecastRepository(OpenMeteoClient(
                     ForecastCache(File(context.noBackupFilesDir, "forecasts")),
-                )))
+                )), initialArea = initialArea(preferences.getString("area", null), ZoneId.systemDefault()))
             }
         }
     }
@@ -120,7 +121,10 @@ fun HayPlanApp() {
             onDayOpened = model::openDay,
             onActivitySelected = model::selectActivity,
             onLocationSelected = model::openLocation,
-            onPlaceSelected = model::selectLocation,
+            onPlaceSelected = { id ->
+                model.selectLocation(id)
+                preferences.edit { putString("area", model.uiState.area.name) }
+            },
             onBack = model::closeLocation,
             onRefresh = model::refresh,
             language = language,
@@ -203,13 +207,12 @@ fun HayPlanScreen(
     val outlooks = plan?.outlooks.orEmpty()
     val precision = scorePrecision(date, state.now.toLocalDate())
     val weekScroll = rememberLazyListState()
-    LaunchedEffect(activity) { weekScroll.scrollToItem(0) }
+    LaunchedEffect(activity, state.area, state.selectedLocationId) { weekScroll.scrollToItem(0) }
     var choosingPlace by rememberSaveable { mutableStateOf(false) }
     val weekOutlooks = state.week?.takeIf { it.activity == state.activity }?.outlooks.orEmpty()
-    // The week recommends from the picker group of the last chosen place (Asturias until then).
-    val weekRanked = rankLocationsForWeek(state.forecasts.filter {
-        pickable(it.location, state.activity) && it.location.area == state.area && it.location.id in weekOutlooks
-    }, weekOutlooks, state.activity, state.now.toLocalDate())
+    val weekRanked = remember(state.week, state.area, state.activity, state.forecasts) {
+        state.rankedPlaces(state.area)
+    }
     val selectedPlace = weekRanked.find { it.location.id == state.selectedLocationId }
         ?: weekHighlight(weekRanked, weekOutlooks, state.activity, state.now.toLocalDate())?.location
         ?: weekRanked.firstOrNull()
@@ -310,7 +313,7 @@ fun HayPlanScreen(
                 when {
                     detail != null ->
                         DetailPane(state, detail, outlooks[detail.location.id], date, activity, precision, language)
-                    else -> WeekOverview(state, activity, selectedPlace, weekScroll, onDayOpened) {
+                    else -> WeekOverview(state, activity, selectedPlace, weekRanked, weekScroll, onDayOpened) {
                         overviewFooter(state, activity)
                     }
                 }
@@ -354,7 +357,7 @@ private fun PlaceSwitcher(place: HayPlanLocation, modifier: Modifier = Modifier,
 }
 
 /**
- * Places split into Asturias and the rest of Spain, each ranked by its best day this week. The list opens
+ * Places grouped by area, each ranked by its best day this week. The list opens
  * on the current place's group; picking a place swaps the week or the detail in place.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -366,33 +369,30 @@ private fun PlacePicker(
     onSelected: (String) -> Unit,
 ) {
     val week = state.week
-    val today = state.now.toLocalDate()
     var area by rememberSaveable { mutableStateOf(current.area) }
-    val places = remember(week, state.forecasts, area) {
-        if (week == null) emptyList() else rankLocationsForWeek(state.forecasts.filter {
-            it.location.area == area && pickable(it.location, week.activity) && it.location.id in week.outlooks
-        }, week.outlooks, week.activity, today)
-    }
+    val today = state.nowIn(area).toLocalDate()
+    val places = remember(week, state.forecasts, area, state.activity) { state.rankedPlaces(area) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(area) { listState.scrollToItem(0) }
     val locale = if (LocalUiStrings.current.language == AppLanguage.SPANISH) Locale.forLanguageTag("es-ES")
         else Locale.ENGLISH
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text(localizedString(R.string.choose_place), Modifier.padding(horizontal = 22.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 18.dp, top = 12.dp, end = 18.dp)) {
-            PlaceArea.entries.forEachIndexed { index, option ->
-                SegmentedButton(selected = area == option, onClick = { area = option },
-                    shape = SegmentedButtonDefaults.itemShape(index, PlaceArea.entries.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                    Text(localizedString(when (option) {
-                        PlaceArea.ASTURIAS -> R.string.area_asturias
-                        PlaceArea.SPAIN -> R.string.area_spain
-                    }), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
+        FlowRow(Modifier.fillMaxWidth().padding(start = 18.dp, top = 8.dp, end = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlaceArea.entries.forEach { option ->
+                FilterChip(selected = area == option, onClick = { area = option },
+                    colors = choiceChipColors(), label = {
+                        Text(localizedString(when (option) {
+                            PlaceArea.ASTURIAS -> R.string.area_asturias
+                            PlaceArea.GRAN_CANARIA -> R.string.area_gran_canaria
+                            PlaceArea.SPAIN -> R.string.area_spain
+                        }), fontWeight = FontWeight.SemiBold)
+                    })
             }
         }
-        LazyColumn(contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp)) {
+        LazyColumn(state = listState, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp)) {
             items(places, key = { it.location.id }) { forecast ->
                 val location = forecast.location
                 val best = week?.outlooks?.get(location.id)?.let { bestDay(it, today) }
@@ -400,7 +400,7 @@ private fun PlacePicker(
                 val isCurrent = location.id == current.id
                 // Which beach or town the forecast is for; inland towns only appear when walking.
                 val detail = if (week?.activity == ActivityType.BEACH) location.coast?.name
-                    else location.weatherReference ?: location.region.takeIf { location.area != PlaceArea.ASTURIAS }
+                    else location.weatherReference ?: location.region.takeIf { location.area == PlaceArea.SPAIN }
                 Surface(onClick = { onSelected(location.id) }, shape = RoundedCornerShape(14.dp),
                     color = if (isCurrent) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                     modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { selected = isCurrent }) {
@@ -448,8 +448,10 @@ private fun OverviewList(
 ) {
     val strings = LocalUiStrings.current
     val today = state.now.toLocalDate()
-    val ranked = remember(plan, precision) {
-        if (plan == null) emptyList() else rankLocations(state.forecasts.filter { it.location.id in outlooks },
+    val ranked = remember(plan, precision, state.area) {
+        if (plan == null) emptyList() else rankLocations(state.forecasts.filter {
+            it.location.area == state.area && it.location.id in outlooks
+        },
             outlooks, activity, coarseScores = precision != ScorePrecision.EXACT)
     }
     val daylightFinished = daylightHasEnded(date, state.now, outlooks.values)
@@ -506,8 +508,8 @@ private fun LazyListScope.overviewFooter(state: HayPlanUiState, activity: Activi
         }
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            UpdatedLabel(state.forecasts
-                .flatMap { it.forActivity(activity).sources }.minOfOrNull { it.fetchedAt })
+            UpdatedLabel(state.forecasts.filter { it.location.area == state.area }
+                .flatMap { it.forActivity(activity).sources }.minOfOrNull { it.fetchedAt }, state.area.zone)
             AttributionLink()
         }
     }
@@ -535,6 +537,12 @@ private fun DetailPane(
     val scroll = rememberLazyListState()
     LaunchedEffect(date, activity) { scroll.scrollToItem(0) }
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp)) {
+        if (opened.location.area == PlaceArea.GRAN_CANARIA) item {
+            Text(listOfNotNull(formatDate(date, today, language),
+                opened.location.coast?.name.takeIf { activity == ActivityType.BEACH },
+                localizedString(R.string.canary_time)).joinToString(" · "),
+                Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelLarge)
+        }
         forecastConfidenceLabel(date, today)?.let { confidence -> item {
             Text(strings(confidence), Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -542,11 +550,16 @@ private fun DetailPane(
         if (outlook != null) {
             val sourceLine = listOfNotNull(
                 sourceLabel(opened.location, activity, outlook.marineCoverage, strings),
-                data.sources.minOfOrNull { it.fetchedAt }?.let { updatedLabel(it, strings) },
+                data.sources.minOfOrNull { it.fetchedAt }?.let { updatedLabel(it, strings, opened.location.area.zone) },
             ).joinToString(" · ").ifEmpty { null }
             outlookDetails(outlook, summary, label, remaining, coastal, precision,
                 weeklyOutlook, date, today, sourceLine,
-                notices = { DataNotice(data, state.nowInstant) }, target = target)
+                notices = {
+                    DataNotice(data, state.nowInstant)
+                    if (activity == ActivityType.BEACH && coastal)
+                        Text(localizedString(R.string.sea_estimate), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }, target = target)
         }
         item { Box(Modifier.padding(top = 14.dp)) { AttributionLink() } }
     }
@@ -711,9 +724,9 @@ internal fun DataNotice(data: ActivityForecastData, now: Instant) {
 }
 
 @Composable
-private fun UpdatedLabel(updatedAt: Instant?) {
+private fun UpdatedLabel(updatedAt: Instant?, zone: ZoneId) {
     updatedAt?.let {
-        Text(updatedLabel(it, LocalUiStrings.current),
+        Text(updatedLabel(it, LocalUiStrings.current, zone),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

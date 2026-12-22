@@ -51,6 +51,12 @@
     <string name="change_place">Change place</string>
     <string name="choose_place">Choose a place</string>
     <string name="area_asturias">Asturias</string>
+    <string name="area_gran_canaria">Gran Canaria</string>
+    <string name="canary_time">Canary Islands time</string>
+    <string name="compare_island">Compare Gran Canaria</string>
+    <string name="daylight_sea">Water %1$s · Waves %2$s</string>
+    <string name="daylight_sky">Clouds %1$s · Visibility %2$s</string>
+    <string name="sea_estimate">Sea conditions are regional estimates. Check local flags and conditions before swimming.</string>
     <string name="area_spain">Spain</string>
 
     <plurals name="good_daylight_hours">

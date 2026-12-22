@@ -8,7 +8,7 @@ import com.mbk.hayplan.domain.DayUnavailableReason
 import com.mbk.hayplan.domain.Rating
 import com.mbk.hayplan.domain.ratingFor
 import com.mbk.hayplan.data.HayPlanLocation
-import com.mbk.hayplan.data.LocationCatalog
+import java.time.ZoneId
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -17,7 +17,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal data class WeatherValue(val label: String, val value: String)
-internal data class DayWeatherSummary(val headline: String, val values: List<WeatherValue>)
+internal data class DayWeatherSummary(
+    val headline: String,
+    val values: List<WeatherValue>,
+    val clouds: String,
+    val visibility: String,
+    val sea: SeaSummary?,
+)
+
+internal data class SeaSummary(val water: String, val waves: String)
 
 internal fun dayWeatherHeadline(summary: DayWeatherSummary, language: AppLanguage): String {
     if (language == AppLanguage.ENGLISH) return summary.headline
@@ -88,6 +96,10 @@ internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyCondi
         ?.let { "${number(it.min() / 1_000)} km min" } ?: "Unknown"
     val uv = values { it.uvIndex?.takeIf { v -> v >= 0 } }
         ?.let { "${number(it.max())} max" } ?: "Unknown"
+    val sea = if (outlook.activity == ActivityType.BEACH && coastal) SeaSummary(
+        range(values { it.seaTemperatureC }),
+        values { it.waveHeightM?.takeIf { v -> v >= 0 } }?.let { "${number(it.max())} m max" } ?: "Unknown",
+    ) else null
     val details = buildList {
         add(WeatherValue("Air temperature", air))
         add(WeatherValue("Feels like", feels))
@@ -99,13 +111,13 @@ internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyCondi
         add(WeatherValue("Humidity", humidity))
         add(WeatherValue("Visibility", visibility))
         add(WeatherValue("UV index", uv))
-        if (outlook.activity == ActivityType.BEACH && coastal) {
-            add(WeatherValue("Water temperature", range(values { it.seaTemperatureC })))
-            add(WeatherValue("Waves", values { it.waveHeightM?.takeIf { v -> v >= 0 } }
-                ?.let { "${number(it.max())} m max" } ?: "Unknown"))
+        if (sea != null) {
+            add(WeatherValue("Water temperature", sea.water))
+            add(WeatherValue("Waves", sea.waves))
         }
     }
-    return DayWeatherSummary("Feels $feels · Rain chance $chance\nGusts $gusts · Clouds $clouds", details)
+    return DayWeatherSummary("Feels $feels · Rain chance $chance\nGusts $gusts · Clouds $clouds",
+        details, clouds, visibility, sea)
 }
 
 internal fun cardConditions(summary: DayWeatherSummary?, activity: ActivityType, coastal: Boolean,
@@ -192,8 +204,8 @@ internal fun sourceLabel(
 internal fun coverageNote(coastal: Boolean, coverage: MarineCoverage, language: AppLanguage): String? =
     if (coastal && coverage == MarineCoverage.FULL) null else beachCoverageLabel(coastal, coverage, language)
 
-internal fun updatedLabel(updatedAt: Instant, strings: UiStrings): String = strings.updated(
-    updatedAt.atZone(LocationCatalog.zone).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ENGLISH)))
+internal fun updatedLabel(updatedAt: Instant, strings: UiStrings, zone: ZoneId): String = strings.updated(
+    updatedAt.atZone(zone).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ENGLISH)))
 
 /**
  * True when the best window is the whole assessed period with the same score, which only happens

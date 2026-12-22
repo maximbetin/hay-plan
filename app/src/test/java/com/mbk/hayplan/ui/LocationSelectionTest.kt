@@ -19,6 +19,8 @@ class LocationSelectionTest {
 
     private val gijon = LocationCatalog.locations.first { it.id == "gijon" }
     private val oviedo = LocationCatalog.locations.first { it.id == "oviedo" }
+    private val lasPalmas = LocationCatalog.locations.single { it.id == "las-palmas" }
+    private val tejeda = LocationCatalog.locations.single { it.id == "tejeda" }
     private val date = LocalDate.of(2026, 9, 3)
     private fun forecast(location: HayPlanLocation, day: LocalDate = date) = LocationForecast(location,
         ActivityForecastData(hours = listOf(HourlyConditions(day.atTime(12, 0), true,
@@ -26,6 +28,66 @@ class LocationSelectionTest {
             sunrise = day.atTime(8, 0), sunset = day.atTime(13, 0),
             apparentTemperatureC = 20.0, relativeHumidityPercent = 60, visibilityM = 20_000.0,
             weatherCode = 1, windGustsKmh = 18.0, uvIndex = 4.0))))
+
+    @Test fun `saved area takes priority over phone zone and a Canary phone starts on the island`() {
+        assertEquals(PlaceArea.GRAN_CANARIA, initialArea(null, PlaceArea.GRAN_CANARIA.zone))
+        assertEquals(PlaceArea.ASTURIAS, initialArea(null, LocationCatalog.zone))
+        assertEquals(PlaceArea.GRAN_CANARIA, initialArea("GRAN_CANARIA", LocationCatalog.zone))
+        assertEquals(PlaceArea.SPAIN, initialArea("SPAIN", PlaceArea.GRAN_CANARIA.zone))
+    }
+
+    @Test fun `island grid and picker only rank eligible island places and keep area across activities`() {
+        val island = LocationCatalog.locations.filter { it.area == PlaceArea.GRAN_CANARIA }
+        assertEquals(20, island.size)
+        assertEquals(10, island.count { it.coast != null })
+        assertEquals("Las Canteras", lasPalmas.coast!!.name)
+        island.flatMap { listOfNotNull(it.coordinates, it.coast?.coordinates) }.forEach {
+            assertTrue(it.latitude in 27.70..28.20 && it.longitude in -15.85..-15.35)
+        }
+        val forecasts = (island + gijon + LocationCatalog.locations.single { it.id == "tenerife" }).map { forecast(it) }
+        val state = HayPlanUiState(forecasts = forecasts).atTime(Instant.parse("2026-09-03T08:00:00Z"))
+            .selectLocation(lasPalmas.id).planned()
+        assertEquals(island.filter { it.coast != null }.toSet(), state.rankedPlaces(state.area).map { it.location }.toSet())
+        assertSame(state, state.selectLocation(tejeda.id))
+        val walk = state.selectActivity(ActivityType.HIKING).planned()
+        assertEquals(PlaceArea.GRAN_CANARIA, walk.area)
+        assertSame(state.otherWeek, walk.week)
+        assertEquals(island.toSet(), walk.rankedPlaces(walk.area).map { it.location }.toSet())
+        assertEquals(tejeda.id, walk.selectLocation(tejeda.id).selectedLocationId)
+        val backToBeach = walk.openDay(tejeda.id, date).selectActivity(ActivityType.BEACH).planned()
+        assertNull(backToBeach.opened)
+        assertEquals(PlaceArea.GRAN_CANARIA, backToBeach.area)
+        assertSame(state.week, backToBeach.week)
+    }
+
+    @Test fun `picker previews local dates across midnight and switching areas updates the week`() {
+        val instant = Instant.parse("2026-09-03T22:30:00Z")
+        val tomorrow = date.plusDays(1)
+        val forecasts = listOf(gijon, lasPalmas).map { location ->
+            val data = forecast(location).weather
+            LocationForecast(location, data.copy(hours = data.hours + forecast(location, tomorrow).weather.hours))
+        }
+        val mainland = HayPlanUiState(forecasts = forecasts).atTime(instant).planned()
+        assertEquals(tomorrow, mainland.week!!.dates.first())
+        assertEquals(date, mainland.week.outlooks.getValue(lasPalmas.id).first().date)
+        val island = mainland.selectLocation(lasPalmas.id).planned()
+        assertEquals(date.atTime(23, 30), island.now)
+        assertEquals(date, island.week!!.dates.first())
+        assertEquals(tomorrow, island.selectedDate)
+        assertEquals("Actualizado: 03/09 23:30", updatedLabel(instant, UiStrings(AppLanguage.SPANISH), island.area.zone))
+        assertEquals(mainland.now, island.selectLocation(gijon.id).now)
+    }
+
+    @Test fun `remaining island daylight uses the local clock even if only beach weather loaded`() {
+        val beach = forecast(lasPalmas).weather
+        val place = LocationForecast(lasPalmas, ActivityForecastData(), beach)
+        val state = HayPlanUiState(forecasts = listOf(place), area = PlaceArea.GRAN_CANARIA)
+            .atTime(Instant.parse("2026-09-03T10:30:00Z")).planned()
+        assertEquals(date, state.selectedDate)
+        val outlook = state.plan!!.outlooks.getValue(lasPalmas.id)
+        assertEquals(date.atTime(12, 0), outlook.hourly.single().time)
+        assertEquals(1, outlook.day!!.assessedHours)
+    }
 
     @Test fun `initial state is all towns in Beach mode`() {
         val state = HayPlanUiState(forecasts = listOf(forecast(gijon), forecast(oviedo)))

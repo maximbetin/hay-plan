@@ -20,6 +20,11 @@ import java.time.Instant
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+
+internal fun initialArea(saved: String?, deviceZone: ZoneId): PlaceArea =
+    PlaceArea.entries.find { it.name == saved }
+        ?: if (deviceZone == PlaceArea.GRAN_CANARIA.zone) PlaceArea.GRAN_CANARIA else PlaceArea.ASTURIAS
 
 /** Scored outlooks for one date and activity; cards and details share these exact objects. */
 data class DayPlan(
@@ -46,8 +51,8 @@ data class HayPlanUiState(
     val selectedLocationId: String? = null,
     /** The picker group the week recommends from; picking a place moves it to that place's group. */
     val area: PlaceArea = PlaceArea.ASTURIAS,
-    val now: LocalDateTime = LocalDateTime.now(LocationCatalog.zone),
-    val nowInstant: Instant = Instant.now(),
+    val now: LocalDateTime = LocalDateTime.now(area.zone),
+    val nowInstant: Instant = now.atZone(area.zone).toInstant(),
     val isLoading: Boolean = true,
     val message: String? = null,
     val plan: DayPlan? = null,
@@ -63,15 +68,24 @@ data class HayPlanUiState(
     fun openLocation(id: String): HayPlanUiState =
         if (forecasts.any { it.location.id == id }) copy(openedLocationId = id) else this
 
-    fun selectActivity(selected: ActivityType): HayPlanUiState =
-        copy(activity = selected, selectedLocationId = null)
+    fun selectActivity(selected: ActivityType): HayPlanUiState {
+        // A village without a beach cannot answer a request to compare island beaches.
+        val returnToIsland = area == PlaceArea.GRAN_CANARIA && selected == ActivityType.BEACH &&
+            opened?.location?.coast == null
+        return copy(activity = selected, selectedLocationId = null,
+            openedLocationId = if (returnToIsland) null else openedLocationId)
+    }
 
     /** A picked place leads the week; inside a detail it replaces the opened place so Back lands on it. */
     fun selectLocation(id: String): HayPlanUiState {
         val location = forecasts.find { it.location.id == id }?.location
             ?.takeIf { pickable(it, activity) } ?: return this
-        return copy(selectedLocationId = id, area = location.area,
+        val picked = copy(selectedLocationId = id, area = location.area,
             openedLocationId = if (openedLocationId != null) id else null)
+        if (location.area == area) return picked
+        // A detail keeps its explicit date. The overview starts with the new area's remaining daylight.
+        return picked.copy(selectedDate = selectedDate.takeIf { openedLocationId != null },
+            plan = null, week = null, otherWeek = null).atTime(nowInstant)
     }
 
     /** A date chip in the overview leaves the week grid; inside a detail it only changes the day shown. */
@@ -85,10 +99,14 @@ data class HayPlanUiState(
         if (date in dates) openLocation(id).copy(selectedLocationId = id, selectedDate = date)
         else openLocation(id).copy(selectedLocationId = id)
 
+    fun nowIn(group: PlaceArea): LocalDateTime = LocalDateTime.ofInstant(nowInstant, group.zone)
+
     fun atTime(instant: Instant): HayPlanUiState {
-        val localNow = LocalDateTime.ofInstant(instant, LocationCatalog.zone)
+        val localNow = LocalDateTime.ofInstant(instant, area.zone)
         val today = localNow.toLocalDate()
-        val hours = forecasts.flatMap { it.weather.hours }
+        val hours = forecasts.filter { it.location.area == area }.flatMap {
+            if (it.weather === it.beach) it.weather.hours else it.weather.hours + it.beach.hours
+        }
         val availableDates = hours.map { it.time.toLocalDate() }
             .distinct().filter { !it.isBefore(today) }.sorted()
         // Nothing left to plan today once every daylight hour has passed, so start on the next date.
@@ -110,9 +128,18 @@ data class HayPlanUiState(
 
     private fun weekFor(activity: ActivityType): WeekPlan = listOfNotNull(week, otherWeek)
         .firstOrNull { current(it, activity) }
-        ?: WeekPlan(activity, now, weekDates(), forecasts.associate { forecast ->
-            forecast.location.id to sevenDayOutlook(forecast.forActivity(activity).hours, weekDates(), now, activity)
-        })
+        ?: run {
+            // The picker can preview another area's week while it is already tomorrow in Madrid.
+            val calendars = PlaceArea.entries.associateWith { group ->
+                val localNow = nowIn(group)
+                val days = if (group == area) weekDates() else List(7) { localNow.toLocalDate().plusDays(it.toLong()) }
+                localNow to days
+            }
+            WeekPlan(activity, now, weekDates(), forecasts.associate { forecast ->
+                val (localNow, days) = calendars.getValue(forecast.location.area)
+                forecast.location.id to sevenDayOutlook(forecast.forActivity(activity).hours, days, localNow, activity)
+            })
+        }
 
     private fun weekDates(): List<LocalDate> = sevenDayDates(dates, now)
 
@@ -125,7 +152,7 @@ data class HayPlanUiState(
         val plan = plan?.takeIf { it.date == date && it.activity == activity && it.now == now }
             ?: DayPlan(date, activity, now, forecasts.associate { forecast ->
                 forecast.location.id to (week.outlooks[forecast.location.id]?.find { it.date == date }?.outlook
-                    ?: DayPlanner.forDate(forecast.forActivity(activity).hours, date, now, activity))
+                    ?: DayPlanner.forDate(forecast.forActivity(activity).hours, date, nowIn(forecast.location.area), activity))
             })
         return copy(plan = plan, week = week, otherWeek = weekFor(otherActivity))
     }
@@ -135,9 +162,10 @@ class HayPlanViewModel(
     private val repository: ForecastRepository,
     private val clock: Clock = Clock.systemUTC(),
     private val planningDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    initialArea: PlaceArea = PlaceArea.ASTURIAS,
 ) : ViewModel() {
     // The week is the only overview; a place can be selected directly from its header.
-    var uiState by mutableStateOf(HayPlanUiState(weekView = true))
+    var uiState by mutableStateOf(HayPlanUiState(weekView = true, area = initialArea))
         private set
     private var loadJob: Job? = null
     private var planJob: Job? = null
@@ -176,7 +204,7 @@ class HayPlanViewModel(
         loadJob = viewModelScope.launch {
             uiState = uiState.copy(isLoading = true, message = null)
             try {
-                val forecasts = repository.load(forceRefresh)
+                val forecasts = withContext(planningDispatcher) { repository.load(forceRefresh) }
                 val sources = forecasts.flatMap { it.weather.sources + it.beach.sources }.distinct()
                 val failed = forecasts.any { it.weather.errors.isNotEmpty() || it.beach.errors.isNotEmpty() } ||
                     sources.any { it.refreshFailed }
@@ -188,7 +216,8 @@ class HayPlanViewModel(
                 // Score before publishing so loaded forecasts never appear without their cards.
                 val instant = clock.instant()
                 val planned = withContext(planningDispatcher) {
-                    uiState.copy(forecasts = forecasts, message = message).atTime(instant).planned()
+                    uiState.copy(forecasts = forecasts, message = message, plan = null, week = null,
+                        otherWeek = null).atTime(instant).planned()
                 }
                 // Re-derive from the live state in case the selection changed while scoring ran.
                 update(uiState.copy(forecasts = forecasts, message = message,

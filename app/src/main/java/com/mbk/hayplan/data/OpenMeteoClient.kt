@@ -87,7 +87,8 @@ class OpenMeteoClient(
     private fun coordinates(points: List<Coordinates>) =
         "latitude=${points.joinToString(",") { it.latitude.toString() }}" +
             "&longitude=${points.joinToString(",") { it.longitude.toString() }}" +
-            "&timezone=Europe%2FMadrid&forecast_days=16"
+            // A batch can span time zones. Keep both sources on a common timeline until joined.
+            "&timezone=GMT&forecast_days=16"
 }
 
 private suspend fun downloadForecast(url: String): String = withContext(Dispatchers.IO) {

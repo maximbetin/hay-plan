@@ -2,6 +2,7 @@ package com.mbk.hayplan.ui
 
 import com.mbk.hayplan.data.HayPlanLocation
 import com.mbk.hayplan.data.LocationForecast
+import com.mbk.hayplan.data.PlaceArea
 import com.mbk.hayplan.domain.ActivityOutlook
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.MarineCoverage
@@ -47,6 +48,13 @@ internal fun noBeach(forecast: LocationForecast, activity: ActivityType) =
 /** The place picker offers every coastal place, and inland towns too when walking. */
 internal fun pickable(location: HayPlanLocation, activity: ActivityType) =
     location.coast != null || activity == ActivityType.HIKING
+
+internal fun HayPlanUiState.rankedPlaces(group: PlaceArea): List<LocationForecast> {
+    val outlooks = week?.takeIf { it.activity == activity }?.outlooks ?: return emptyList()
+    return rankLocationsForWeek(forecasts.filter {
+        it.location.area == group && pickable(it.location, activity) && it.location.id in outlooks
+    }, outlooks, activity, nowIn(group).toLocalDate())
+}
 
 /** Week rows rank by each location's best day, so the headline is the first row that can hold it. */
 internal fun rankLocationsForWeek(

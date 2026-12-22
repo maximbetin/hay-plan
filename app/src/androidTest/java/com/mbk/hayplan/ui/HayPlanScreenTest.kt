@@ -19,6 +19,8 @@ import com.mbk.hayplan.data.Coordinates
 import com.mbk.hayplan.data.CoastalReference
 import com.mbk.hayplan.data.HayPlanLocation
 import com.mbk.hayplan.data.LocationForecast
+import com.mbk.hayplan.data.LocationCatalog
+import com.mbk.hayplan.data.SampleForecast
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.HourlyConditions
 import com.mbk.hayplan.ui.theme.HayPlanTheme
@@ -30,13 +32,15 @@ import java.time.LocalDate
 class HayPlanScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    /** Hosts the screen with the one callback these tests use, so tapping a card opens its detail. */
+    /** Host the screen with synchronous planning for interaction tests. */
     private fun show(initial: HayPlanUiState, language: AppLanguage = AppLanguage.ENGLISH) {
         compose.setContent {
             var state by remember { mutableStateOf(initial.planned()) }
             CompositionLocalProvider(LocalUiStrings provides UiStrings(language)) {
                 HayPlanTheme {
                     HayPlanScreen(state, language = language,
+                        onPlaceSelected = { state = state.selectLocation(it).planned() },
+                        onActivitySelected = { state = state.selectActivity(it).planned() },
                         onLocationSelected = { state = state.openLocation(it).planned() },
                         onWeekSelected = { state = state.showWeek().planned() },
                         onDayOpened = { id, date -> state = state.openDay(id, date).planned() },
@@ -44,6 +48,28 @@ class HayPlanScreenTest {
                 }
             }
         }
+    }
+
+    @Test fun granCanariaPickerAndConditionsFollowActivityInSpanish() {
+        val date = LocalDate.of(2026, 9, 3)
+        val data = ActivityForecastData(SampleForecast.forDate(date))
+        val forecasts = LocationCatalog.locations.filter { it.id in setOf("gijon", "agaete", "tejeda") }
+            .map { LocationForecast(it, data) }
+        show(HayPlanUiState(forecasts = forecasts, dates = listOf(date), now = date.atTime(7, 0),
+            isLoading = false), AppLanguage.SPANISH)
+
+        compose.onNodeWithText("Gijón").performClick()
+        compose.onNodeWithText("Gran Canaria").performClick()
+        compose.onNodeWithText("Tejeda").assertDoesNotExist()
+        compose.onNodeWithText("Las Nieves").performClick()
+        compose.onNodeWithText("Hora canaria").assertIsDisplayed()
+        compose.onNodeWithText("Agua 20,0–21,0°C · Olas 0,8 m máx.").assertIsDisplayed()
+        compose.onNodeWithText("Paseíto").performClick()
+        compose.onNodeWithText("Nubes ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Agua ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Agaete").performClick()
+        compose.onNodeWithText("Tejeda").performClick()
+        compose.onNodeWithText("Tejeda").assertHasClickAction()
     }
 
     @Test fun severeWarningRemainsVisibleBesideAnExcellentDay() {

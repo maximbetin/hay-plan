@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mbk.hayplan.R
 import com.mbk.hayplan.data.LocationForecast
+import com.mbk.hayplan.data.PlaceArea
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.DayUnavailableReason
 import com.mbk.hayplan.domain.Rating
@@ -45,6 +46,7 @@ internal fun WeekOverview(
     state: HayPlanUiState,
     activity: ActivityType,
     selectedPlace: LocationForecast?,
+    ranked: List<LocationForecast>,
     scroll: LazyListState,
     onDayOpened: (String, LocalDate) -> Unit,
     footer: LazyListScope.() -> Unit,
@@ -54,20 +56,27 @@ internal fun WeekOverview(
     val outlooks = week?.outlooks.orEmpty()
     // After sunset today is blank everywhere, so its column would only push the useful days aside.
     val dates = week?.dates.orEmpty().filterNot { date ->
-        outlooks.values.all { days ->
-            days.find { it.date == date }?.outlook?.dayUnavailableReason == DayUnavailableReason.NoHoursRemaining
+        ranked.isNotEmpty() && ranked.all { place ->
+            outlooks[place.location.id]?.find { it.date == date }?.outlook?.dayUnavailableReason ==
+                DayUnavailableReason.NoHoursRemaining
         }
     }
     val selectedDays = selectedPlace?.let { outlooks[it.location.id] }.orEmpty()
     val best = bestDay(selectedDays, today)
     val highlight = if (selectedPlace != null && best != null)
         WeekHighlight(selectedPlace, best.date, best.outlook) else null
+    val island = state.area == PlaceArea.GRAN_CANARIA
+    var showAll by rememberSaveable(state.area, activity) { mutableStateOf(false) }
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (selectedPlace == null) item {
-            Text(localizedString(if (state.isLoading) R.string.loading_forecasts else R.string.no_forecasts))
+            Text(localizedString(if (state.isLoading || state.needsPlanning) R.string.loading_forecasts else R.string.no_forecasts))
         }
         if (week != null && dates.isNotEmpty() && selectedPlace != null) {
+            if (island) item {
+                Text(localizedString(R.string.canary_time), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             item(key = "highlight") {
                 Card(onClick = { highlight?.let { onDayOpened(it.location.location.id, it.date) } },
                     enabled = highlight != null, modifier = Modifier.fillMaxWidth(),
@@ -75,6 +84,7 @@ internal fun WeekOverview(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     HighlightRow(activity, highlight, today, showWarning = true)
                 }
+                DataNotice(selectedPlace.forActivity(activity), state.nowInstant)
             }
             stickyHeader(key = "days") { WeekHeader(dates, today) }
             item(key = "selected-place") {
@@ -88,6 +98,28 @@ internal fun WeekOverview(
             item { Text(localizedString(R.string.week_grid_key),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (island && ranked.size > 1) {
+                item { WeekSectionHeading(localizedString(R.string.compare_island)) }
+                val visible = if (showAll) ranked else ranked.take(VISIBLE_LOCATION_LIMIT)
+                items(visible.filterNot { it.location.id == selectedPlace.location.id },
+                    key = { it.location.id }) { forecast ->
+                    val location = forecast.location
+                    val beach = location.coast?.name.takeIf { activity == ActivityType.BEACH }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(listOfNotNull(location.name, beach).joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        WeekRow(forecast, outlooks[location.id].orEmpty(), dates, today, false, onDayOpened)
+                        DataNotice(forecast.forActivity(activity), state.nowInstant)
+                    }
+                }
+                if (ranked.size > VISIBLE_LOCATION_LIMIT) item {
+                    TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
+                        Text(localizedString(if (showAll) R.string.show_top_ten else R.string.show_all_places))
+                    }
+                }
+            }
+        } else if (selectedPlace != null && !state.isLoading) {
+            item { Text(localizedString(R.string.no_forecasts)) }
         }
         footer()
     }
@@ -145,6 +177,14 @@ private fun HighlightRow(activity: ActivityType, highlight: WeekHighlight?, toda
             }
             Text("${highlight.location.location.name} · ${formatDate(highlight.date, today, strings.language)}",
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val forecast = highlight.location
+            if (activity == ActivityType.BEACH) forecast.location.coast?.let {
+                Text(it.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+            val summary = remember(highlight) {
+                dayWeatherSummary(highlight.outlook, forecast.forActivity(activity).hours, forecast.location.coast != null)
+            }
+            summary?.let { DaylightConditions(it, activity) }
             highlight.outlook.bestWindow?.takeIf { it.rating >= Rating.GOOD }?.let { window ->
                 Text("${localizedString(R.string.best_three_hours)} · ${timeRange(window.start, window.end)}",
                     style = MaterialTheme.typography.bodySmall)
