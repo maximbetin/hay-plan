@@ -92,7 +92,7 @@ internal class UiStrings(val language: AppLanguage) {
         private val DECIMAL_POINT = Regex("(?<=\\d)\\.(?=\\d)")
         private val fixed = mapOf(
             "Long-range outlook · lower confidence" to "Previsión a largo plazo · menor fiabilidad",
-            "Later outlook · forecast may change" to "Previsión posterior · puede cambiar",
+            "Later outlook · forecast may change" to "Previsión orientativa",
             "Unknown" to "Desconocido",
             "Inland estimate · no beach" to "Opción de interior · sin playa",
             "Air temperature" to "Temperatura del aire",
@@ -106,7 +106,7 @@ internal class UiStrings(val language: AppLanguage) {
             "Partly cloudy" to "Sol y nubes", "Overcast" to "Nublado", "Fog" to "Niebla",
             "Drizzle" to "Llovizna", "Rain showers" to "Chubascos", "Snow" to "Nieve",
             "Snow showers" to "Chubascos de nieve", "Thunderstorm" to "Tormenta", "Mixed conditions" to "Tiempo variable",
-            "No forecast for this date." to "No hay previsión para esta fecha.", "No hours remaining." to "No quedan horas de luz.",
+            "No forecast for this date." to "No hay previsión para esta fecha.", "No hours remaining." to "Ya no quedan horas completas de luz.",
             "Daylight times unavailable for this date." to "No están disponibles las horas de luz para esta fecha.",
             "No complete three-hour window" to "No hay una franja completa de tres horas",
             "Weather forecast unavailable." to "No hay previsión del tiempo.",

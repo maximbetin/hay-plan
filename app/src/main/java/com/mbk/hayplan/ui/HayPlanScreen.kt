@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -72,13 +73,11 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-fun HayPlanApp() {
+fun HayPlanApp(notificationPlace: String? = null, notificationActivity: String? = null) {
     val context = LocalContext.current.applicationContext
     val preferences = remember(context) { context.getSharedPreferences("settings", 0) }
-    var language by remember {
-        mutableStateOf(if (preferences.contains("language"))
-            AppLanguage.fromCode(preferences.getString("language", null)) else AppLanguage.fromSystem())
-    }
+    var languageOverride by remember { mutableStateOf(preferences.getString("language", null)?.let(AppLanguage::fromCode)) }
+    val language = languageOverride ?: AppLanguage.fromSystem()
     var dailyNotification by remember { mutableStateOf(DailyNotificationPreferences.read(context)) }
     var notificationsAllowed by remember { mutableStateOf(canPostNotifications(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -91,11 +90,20 @@ fun HayPlanApp() {
         }
     }
     val factory = remember(context) {
+        val notified = LocationCatalog.locations.find { it.id == notificationPlace }
+        val requested = ActivityType.entries.find {
+            it.name == (if (notified != null) notificationActivity else preferences.getString("activity", null))
+        } ?: ActivityType.BEACH
+        val activity = if (notified != null && !pickable(notified, requested)) ActivityType.HIKING else requested
+        val place = notified ?: LocationCatalog.locations.find {
+            it.id == preferences.getString("place", null) && pickable(it, activity)
+        }
         viewModelFactory {
             initializer {
                 HayPlanViewModel(ForecastRepository(OpenMeteoClient(
                     ForecastCache(File(context.noBackupFilesDir, "forecasts")),
-                )), initialArea = initialArea(preferences.getString("area", null), ZoneId.systemDefault()))
+                )), initialArea = place?.area ?: initialArea(preferences.getString("area", null), ZoneId.systemDefault()),
+                    initialPlace = place?.id, initialActivity = activity, fromNotification = notified != null)
             }
         }
     }
@@ -119,11 +127,22 @@ fun HayPlanApp() {
             onDateSelected = model::selectDate,
             onWeekSelected = model::showWeek,
             onDayOpened = model::openDay,
-            onActivitySelected = model::selectActivity,
+            onActivitySelected = { activity ->
+                model.selectActivity(activity)
+                preferences.edit { putString("activity", activity.name) }
+            },
+            onAreaSelected = { area ->
+                model.useArea(area)
+                preferences.edit { putString("area", area.name); remove("place") }
+            },
             onLocationSelected = model::openLocation,
             onPlaceSelected = { id ->
                 model.selectLocation(id)
-                preferences.edit { putString("area", model.uiState.area.name) }
+                preferences.edit {
+                    putString("area", model.uiState.area.name)
+                    putString("place", id)
+                    putString("activity", model.uiState.activity.name)
+                }
             },
             onBack = model::closeLocation,
             onRefresh = model::refresh,
@@ -158,9 +177,13 @@ fun HayPlanApp() {
                 dailyNotification = updated
                 DailyPlanScheduler.replace(context, updated)
             },
+            followsSystem = languageOverride == null,
             onLanguageSelected = { selected ->
-                preferences.edit { putString("language", selected.code) }
-                language = selected
+                preferences.edit { putString("language", selected?.code) }
+                languageOverride = selected
+            },
+            onNotificationPlace = { id ->
+                dailyNotification = DailyNotificationPreferences.setPlace(context, id)
             },
         )
     }
@@ -182,7 +205,10 @@ fun HayPlanScreen(
     notificationsAllowed: Boolean = true,
     onDailyNotificationEnabled: (Boolean) -> Unit = {},
     onDailyNotificationTimeSelected: (LocalTime) -> Unit = {},
-    onLanguageSelected: (AppLanguage) -> Unit = {},
+    onAreaSelected: (PlaceArea) -> Unit = {},
+    onNotificationPlace: (String?) -> Unit = {},
+    followsSystem: Boolean = true,
+    onLanguageSelected: (AppLanguage?) -> Unit = {},
 ) {
     val strings = LocalUiStrings.current
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -200,22 +226,30 @@ fun HayPlanScreen(
         }, dailyNotification.time.hour, dailyNotification.time.minute, true).show()
     }
     val opened = state.opened
-    // Chips follow the selection instantly; content follows the plan, which may lag a frame while scoring runs.
-    val plan = state.plan
-    val date = plan?.date ?: state.planDate
-    val activity = plan?.activity ?: state.activity
+    val activity = state.activity
+    val date = state.planDate
+    val plan = state.plan?.takeIf { it.date == date && it.activity == activity }
     val outlooks = plan?.outlooks.orEmpty()
     val precision = scorePrecision(date, state.now.toLocalDate())
     val weekScroll = rememberLazyListState()
-    LaunchedEffect(activity, state.area, state.selectedLocationId) { weekScroll.scrollToItem(0) }
-    var choosingPlace by rememberSaveable { mutableStateOf(false) }
-    val weekOutlooks = state.week?.takeIf { it.activity == state.activity }?.outlooks.orEmpty()
-    val weekRanked = remember(state.week, state.area, state.activity, state.forecasts) {
-        state.rankedPlaces(state.area)
+    val dayScroll = rememberLazyListState()
+    val gridScroll = rememberScrollState()
+    var weekAll by rememberSaveable(activity, state.area) { mutableStateOf(false) }
+    var dayAll by rememberSaveable(activity, state.area, date) { mutableStateOf(false) }
+    LaunchedEffect(activity, state.area, state.selectedLocationId) {
+        weekScroll.scrollToItem(0)
+        gridScroll.scrollTo(0)
     }
-    val selectedPlace = weekRanked.find { it.location.id == state.selectedLocationId }
-        ?: weekHighlight(weekRanked, weekOutlooks, state.activity, state.now.toLocalDate())?.location
-        ?: weekRanked.firstOrNull()
+    LaunchedEffect(activity, state.area, date, state.selectedLocationId) { dayScroll.scrollToItem(0) }
+    var choosingPlace by rememberSaveable { mutableStateOf(false) }
+    val weekRanked = remember(state.week, state.area, activity, state.forecasts, state.selectedLocationId) {
+        state.rankedPlaces(state.area).distinctDestinations(activity, state.selectedLocationId)
+    }
+    val chosen = state.forecasts.find { it.location.id == state.selectedLocationId && pickable(it.location, activity) }
+    val selectedPlace = chosen ?: weekRanked.firstOrNull()
+    val current = opened ?: chosen
+    val alertPlace = LocationCatalog.locations.find { it.id == dailyNotification.placeId }
+    BackHandler(enabled = opened == null && !state.weekView, onBack = onWeekSelected)
     BackHandler(enabled = opened != null, onBack = onBack)
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -224,11 +258,8 @@ fun HayPlanScreen(
                 if (opened != null) IconButton(onClick = onBack) {
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = localizedString(R.string.back))
                 }
-                if (opened == null) Text(localizedString(R.string.app_name), Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                // The place name is the switcher, so another town is one tap away without going back.
-                else Box(Modifier.weight(1f)) {
-                    PlaceSwitcher(opened.location, heading = true) { choosingPlace = true }
+                Box(Modifier.weight(1f)) {
+                    PlaceSwitcher(current?.location, state.area, heading = true) { choosingPlace = true }
                 }
                 Box {
                     IconButton(onClick = { showSettings = true }) {
@@ -239,6 +270,8 @@ fun HayPlanScreen(
                             text = {
                                 Column {
                                     Text(localizedString(R.string.daily_notification))
+                                    Text(alertPlace?.name ?: localizedString(R.string.alert_default),
+                                        style = MaterialTheme.typography.bodySmall)
                                     Text(notificationSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -254,14 +287,27 @@ fun HayPlanScreen(
                             text = { Text(localizedString(R.string.daily_notification_time, notificationTime)) },
                             onClick = showTimePicker,
                         )
+                        if (current != null && current.location.id != alertPlace?.id) DropdownMenuItem(
+                            text = { Text(localizedString(R.string.alert_here, current.location.name)) },
+                            onClick = { onNotificationPlace(current.location.id) },
+                        )
+                        if (alertPlace != null) DropdownMenuItem(
+                            text = { Text(localizedString(R.string.alert_reset)) },
+                            onClick = { onNotificationPlace(null) },
+                        )
                         HorizontalDivider()
                         Text(localizedString(R.string.language), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DropdownMenuItem(
+                            text = { Text(localizedString(R.string.system_language)) },
+                            leadingIcon = { RadioButton(selected = followsSystem, onClick = null) },
+                            onClick = { onLanguageSelected(null); showSettings = false },
+                        )
                         AppLanguage.entries.forEach { option ->
                             DropdownMenuItem(
                                 text = { Text(option.displayName) },
-                                leadingIcon = { RadioButton(selected = language == option, onClick = null) },
+                                leadingIcon = { RadioButton(selected = !followsSystem && language == option, onClick = null) },
                                 onClick = {
                                     onLanguageSelected(option)
                                     showSettings = false
@@ -287,12 +333,10 @@ fun HayPlanScreen(
                         modifier = Modifier.weight(1f))
                 }
             }
-            if (opened == null && selectedPlace != null) {
-                PlaceSwitcher(selectedPlace.location, Modifier.fillMaxWidth().padding(start = 18.dp, top = 10.dp, end = 18.dp)) {
-                    choosingPlace = true
-                }
-            }
-            if (state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            DateStrip(state, onDateSelected, onWeekSelected)
+            if (state.area == PlaceArea.GRAN_CANARIA || opened?.location?.zone == PlaceArea.GRAN_CANARIA.zone)
+                Text(localizedString(R.string.canary_time), Modifier.padding(horizontal = 18.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.message?.let {
                 Surface(color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -311,17 +355,25 @@ fun HayPlanScreen(
             ) { openedId ->
                 val detail = openedId?.let { id -> state.forecasts.find { it.location.id == id } }
                 when {
+                    state.forecasts.isNotEmpty() && plan == null ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(localizedString(R.string.loading_forecasts))
+                        }
                     detail != null ->
                         DetailPane(state, detail, outlooks[detail.location.id], date, activity, precision, language)
-                    else -> WeekOverview(state, activity, selectedPlace, weekRanked, weekScroll, onDayOpened) {
-                        overviewFooter(state, activity)
+                    state.weekView -> WeekOverview(state, activity, selectedPlace, weekRanked, weekScroll, onDayOpened,
+                        gridScroll, weekAll, { weekAll = !weekAll }, onActivitySelected) {
+                        overviewFooter(state, activity, selectedPlace)
                     }
+                    else -> OverviewList(state, plan, outlooks, date, activity, precision, dayScroll,
+                        onDateSelected, onLocationSelected, dayAll, { dayAll = !dayAll }, chosen)
                 }
             }
         }
     }
-    if (choosingPlace && selectedPlace != null) {
-        PlacePicker(state, opened?.location ?: selectedPlace.location,
+    if (choosingPlace) {
+        PlacePicker(state, current?.location,
+            onArea = { choosingPlace = false; onAreaSelected(it) },
             onDismiss = { choosingPlace = false },
             onSelected = { id -> choosingPlace = false; onPlaceSelected(id) })
     }
@@ -332,7 +384,7 @@ fun HayPlanScreen(
  * underneath and a chevron, so it never reads as a plain title. Opens [PlacePicker].
  */
 @Composable
-private fun PlaceSwitcher(place: HayPlanLocation, modifier: Modifier = Modifier, heading: Boolean = false,
+private fun PlaceSwitcher(place: HayPlanLocation?, area: PlaceArea, modifier: Modifier = Modifier, heading: Boolean = false,
     onClick: () -> Unit) {
     val changePlace = localizedString(R.string.change_place)
     val colors = MaterialTheme.colorScheme
@@ -344,10 +396,10 @@ private fun PlaceSwitcher(place: HayPlanLocation, modifier: Modifier = Modifier,
             Icon(painterResource(R.drawable.ic_place), contentDescription = null, Modifier.size(22.dp),
                 tint = colors.primary)
             Column(Modifier.weight(1f, fill = !heading)) {
-                Text(place.name, if (heading) Modifier.semantics { heading() } else Modifier,
+                Text(place?.name ?: areaLabel(area), if (heading) Modifier.semantics { heading() } else Modifier,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(place.region, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
+                Text(place?.region ?: localizedString(R.string.auto_places), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(painterResource(R.drawable.ic_expand), contentDescription = null, Modifier.size(24.dp),
@@ -364,19 +416,24 @@ private fun PlaceSwitcher(place: HayPlanLocation, modifier: Modifier = Modifier,
 @Composable
 private fun PlacePicker(
     state: HayPlanUiState,
-    current: HayPlanLocation,
+    current: HayPlanLocation?,
+    onArea: (PlaceArea) -> Unit,
     onDismiss: () -> Unit,
     onSelected: (String) -> Unit,
 ) {
     val week = state.week
-    var area by rememberSaveable { mutableStateOf(current.area) }
+    var area by rememberSaveable { mutableStateOf(current?.area ?: state.area) }
+    val byDate = !state.weekView || state.opened != null
     val today = state.nowIn(area).toLocalDate()
-    val places = remember(week, state.forecasts, area, state.activity) { state.rankedPlaces(area) }
+    val places = remember(week, state.plan, area, state.activity, byDate, state.forecasts) {
+        state.rankedPlaces(area, byDate)
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(area) { listState.scrollToItem(0) }
     val locale = if (LocalUiStrings.current.language == AppLanguage.SPANISH) Locale.forLanguageTag("es-ES")
         else Locale.ENGLISH
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(localizedString(R.string.choose_place), Modifier.padding(horizontal = 22.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         FlowRow(Modifier.fillMaxWidth().padding(start = 18.dp, top = 8.dp, end = 18.dp),
@@ -384,20 +441,25 @@ private fun PlacePicker(
             PlaceArea.entries.forEach { option ->
                 FilterChip(selected = area == option, onClick = { area = option },
                     colors = choiceChipColors(), label = {
-                        Text(localizedString(when (option) {
-                            PlaceArea.ASTURIAS -> R.string.area_asturias
-                            PlaceArea.GRAN_CANARIA -> R.string.area_gran_canaria
-                            PlaceArea.SPAIN -> R.string.area_spain
-                        }), fontWeight = FontWeight.SemiBold)
+                        Text(areaLabel(option), fontWeight = FontWeight.SemiBold)
                     })
             }
         }
+        TextButton(onClick = { onArea(area) }, enabled = places.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            Text(localizedString(R.string.compare_area, areaLabel(area)))
+        }
+        Text(if (byDate) formatDate(state.planDate, today, LocalUiStrings.current.language)
+            else localizedString(R.string.week_best), Modifier.padding(horizontal = 22.dp),
+            style = MaterialTheme.typography.labelMedium)
+        if (places.isEmpty()) Text(localizedString(if (state.isLoading) R.string.loading_forecasts
+            else R.string.no_forecasts), Modifier.padding(22.dp))
         LazyColumn(state = listState, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp)) {
             items(places, key = { it.location.id }) { forecast ->
                 val location = forecast.location
-                val best = week?.outlooks?.get(location.id)?.let { bestDay(it, today) }
+                val best = if (byDate) state.plan?.outlooks?.get(location.id)?.let { DatedOutlook(state.planDate, it) }
+                    else week?.outlooks?.get(location.id)?.let { bestDay(it, today) }
                 val day = best?.outlook?.day
-                val isCurrent = location.id == current.id
+                val isCurrent = location.id == current?.id
                 // Which beach or town the forecast is for; inland towns only appear when walking.
                 val detail = if (week?.activity == ActivityType.BEACH) location.coast?.name
                     else location.weatherReference ?: location.region.takeIf { location.area == PlaceArea.SPAIN }
@@ -419,7 +481,7 @@ private fun PlacePicker(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        best?.takeIf { day != null }?.let {
+                        best?.takeIf { !byDate && day != null }?.let {
                             Text(it.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).removeSuffix("."),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -445,25 +507,21 @@ private fun OverviewList(
     scroll: LazyListState,
     onDateSelected: (LocalDate) -> Unit,
     onLocationSelected: (String) -> Unit,
+    showAll: Boolean, onToggleAll: () -> Unit, chosen: LocationForecast?,
 ) {
     val strings = LocalUiStrings.current
     val today = state.now.toLocalDate()
-    val ranked = remember(plan, precision, state.area) {
-        if (plan == null) emptyList() else rankLocations(state.forecasts.filter {
-            it.location.area == state.area && it.location.id in outlooks
-        },
-            outlooks, activity, coarseScores = precision != ScorePrecision.EXACT)
-    }
-    val daylightFinished = daylightHasEnded(date, state.now, outlooks.values)
+    val ranked = if (plan == null) emptyList() else state.rankedPlaces(state.area, true)
+        .distinctDestinations(activity, chosen?.location?.id)
+    val daylightFinished = daylightHasEnded(date, state.now, ranked.mapNotNull { outlooks[it.location.id] })
     val tomorrow = state.dates.firstOrNull { it.isAfter(date) }
-    var showAll by rememberSaveable(date, activity) { mutableStateOf(false) }
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         forecastConfidenceLabel(date, today)?.let { confidence -> item {
             Text(strings(confidence), style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
-        if (state.forecasts.isEmpty()) item {
+        if (ranked.isEmpty() && state.message == null) item {
             Text(localizedString(if (state.isLoading) R.string.loading_forecasts else R.string.no_forecasts))
         }
         if (daylightFinished) item {
@@ -472,8 +530,6 @@ private fun OverviewList(
                     Text(localizedString(R.string.no_daylight_remains),
                         Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
-                    Text(localizedString(R.string.choose_tomorrow),
-                        style = MaterialTheme.typography.bodyMedium)
                     tomorrow?.let { next ->
                         TextButton(onClick = { onDateSelected(next) }) {
                             Text(localizedString(R.string.view_tomorrow))
@@ -482,34 +538,39 @@ private fun OverviewList(
                 }
             }
         } else {
-            if (ranked.isNotEmpty()) item { SectionHeading(localizedString(R.string.places_ranked)) }
-            items(if (showAll) ranked else ranked.take(VISIBLE_LOCATION_LIMIT),
+            if (chosen != null && chosen in ranked) item(key = "chosen") {
+                TownCard(chosen, outlooks.getValue(chosen.location.id), activity, state.nowInstant, precision,
+                    pinned = true) { onLocationSelected(chosen.location.id) }
+            }
+            val visible = (if (showAll) ranked else ranked.take(VISIBLE_LOCATION_LIMIT)).filterNot { it == chosen }
+            if (visible.isNotEmpty()) item { SectionHeading(localizedString(R.string.places_ranked)) }
+            items(visible,
                 key = { it.location.id }) { forecast ->
                 TownCard(forecast, outlooks.getValue(forecast.location.id), activity,
                     state.nowInstant, precision) { onLocationSelected(forecast.location.id) }
             }
             if (ranked.size > VISIBLE_LOCATION_LIMIT) item {
-                TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onToggleAll, modifier = Modifier.fillMaxWidth()) {
                     Text(if (showAll) localizedString(R.string.show_top_ten)
                         else localizedString(R.string.show_all_places))
                 }
             }
         }
-        overviewFooter(state, activity)
+        overviewFooter(state, activity, chosen ?: ranked.firstOrNull())
     }
 }
 
-private fun LazyListScope.overviewFooter(state: HayPlanUiState, activity: ActivityType) = item(key = "footer") {
+private fun LazyListScope.overviewFooter(state: HayPlanUiState, activity: ActivityType, reference: LocationForecast?) = item(key = "footer") {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (state.forecasts.isNotEmpty()) {
             Text(localizedString(R.string.comfort_disclaimer),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            UpdatedLabel(state.forecasts.filter { it.location.area == state.area }
-                .flatMap { it.forActivity(activity).sources }.minOfOrNull { it.fetchedAt }, state.area.zone)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            if (reference != null) UpdatedLabel(reference.forActivity(activity).sources.minOfOrNull { it.fetchedAt },
+                reference.location.zone)
             AttributionLink()
         }
     }
@@ -531,17 +592,17 @@ private fun DetailPane(
     val coastal = opened.location.coast != null
     val label = if (remaining) R.string.remaining_daylight else R.string.daylight_overall
     val data = opened.forActivity(activity)
-    val weeklyOutlook = state.week?.takeIf { it.activity == activity }?.outlooks?.get(opened.location.id).orEmpty()
+    val byTime = remember(data.hours) { data.hours.associateBy { it.time } }
     val target = remember(opened.location.id, date, activity) { mutableStateOf<DetailTarget?>(null) }
     val summary = remember(outlook, data.hours, coastal) { outlook?.let { dayWeatherSummary(it, data.hours, coastal) } }
     val scroll = rememberLazyListState()
     LaunchedEffect(date, activity) { scroll.scrollToItem(0) }
     LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp)) {
-        if (opened.location.area == PlaceArea.GRAN_CANARIA) item {
+        item {
             Text(listOfNotNull(formatDate(date, today, language),
-                opened.location.coast?.name.takeIf { activity == ActivityType.BEACH },
-                localizedString(R.string.canary_time)).joinToString(" · "),
-                Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelLarge)
+                opened.location.coast?.name.takeIf { activity == ActivityType.BEACH }).joinToString(" · "),
+                Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold)
         }
         forecastConfidenceLabel(date, today)?.let { confidence -> item {
             Text(strings(confidence), Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.bodySmall,
@@ -550,16 +611,17 @@ private fun DetailPane(
         if (outlook != null) {
             val sourceLine = listOfNotNull(
                 sourceLabel(opened.location, activity, outlook.marineCoverage, strings),
-                data.sources.minOfOrNull { it.fetchedAt }?.let { updatedLabel(it, strings, opened.location.area.zone) },
+                data.sources.minOfOrNull { it.fetchedAt }?.let { updatedLabel(it, strings, opened.location.zone) },
             ).joinToString(" · ").ifEmpty { null }
             outlookDetails(outlook, summary, label, remaining, coastal, precision,
-                weeklyOutlook, date, today, sourceLine,
+                byTime, sourceLine,
                 notices = {
                     DataNotice(data, state.nowInstant)
-                    if (activity == ActivityType.BEACH && coastal)
-                        Text(localizedString(R.string.sea_estimate), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }, target = target)
+        }
+        if (activity == ActivityType.BEACH && coastal) item {
+            Text(localizedString(R.string.sea_estimate), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { Box(Modifier.padding(top = 14.dp)) { AttributionLink() } }
     }
@@ -593,7 +655,8 @@ private fun DateStrip(state: HayPlanUiState, onDateSelected: (LocalDate) -> Unit
     LaunchedEffect(state.selectedDate, weekShown) {
         // Item 0 is the Week chip, so each date sits one position later.
         val index = if (weekShown) 0 else state.dates.indexOf(state.selectedDate).takeIf { it >= 0 }?.plus(1)
-        if (index != null && scroll.layoutInfo.visibleItemsInfo.none { it.index == index }) scroll.animateScrollToItem(index)
+        if (index != null && scroll.layoutInfo.visibleItemsInfo.none { it.index == index && it.offset >= 0 &&
+            it.offset + it.size <= scroll.layoutInfo.viewportEndOffset }) scroll.scrollToItem(index)
     }
     LazyRow(state = scroll, contentPadding = PaddingValues(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -637,7 +700,7 @@ private fun SectionHeading(text: String) {
 /** Name and one rating pill, then only what changes a decision: conditions, the best window, a warning. */
 @Composable
 private fun TownCard(forecast: LocationForecast, outlook: ActivityOutlook, activity: ActivityType,
-                     now: Instant, scorePrecision: ScorePrecision, onOpen: () -> Unit) {
+                     now: Instant, scorePrecision: ScorePrecision, pinned: Boolean = false, onOpen: () -> Unit) {
     val strings = LocalUiStrings.current
     val data = forecast.forActivity(activity)
     val coastal = forecast.location.coast != null
@@ -650,8 +713,12 @@ private fun TownCard(forecast: LocationForecast, outlook: ActivityOutlook, activ
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(forecast.location.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val place = forecast.location
+                val name = if (activity == ActivityType.BEACH) place.coast?.name else place.weatherReference
+                Text(listOfNotNull(place.name.takeUnless { pinned }, name?.takeUnless { !pinned && it == place.name },
+                    canaryLabel(place)).joinToString(" · ").ifEmpty { localizedString(R.string.daylight_overall) },
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 RatingValue(outlook.day?.rating, outlook.day?.score,
                     showExactScore = scorePrecision == ScorePrecision.EXACT, compact = true)
                 Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.titleMedium,
@@ -659,9 +726,6 @@ private fun TownCard(forecast: LocationForecast, outlook: ActivityOutlook, activ
             }
             if (outlook.day == null) Text(strings.dayUnavailable(outlook.dayUnavailableReason),
                 style = MaterialTheme.typography.bodySmall)
-            if (noBeach(forecast, activity)) Text(strings("Inland estimate · no beach"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             // The best hours are a highlight: worth a line only when they are worth going for.
             val window = outlook.bestWindow
             if (window != null && window.rating >= Rating.GOOD) Row(Modifier.fillMaxWidth(),
@@ -689,18 +753,11 @@ private fun TownCard(forecast: LocationForecast, outlook: ActivityOutlook, activ
             (primaryPeriod?.warning ?: outlook.day?.warnings?.let(::primaryWarning))?.let { warning ->
                 WarningLine(primaryPeriod?.let(strings::warningPeriod) ?: strings(warning), warning)
             }
-            cardConditions(summary, activity, coastal, strings.language)?.substringBefore('\n')?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            // Only sources a reader could not assume belong on the card; the norm is stated in the detail.
-            if (activity == ActivityType.BEACH && coastal && outlook.marineCoverage != MarineCoverage.FULL)
-                sourceLabel(forecast.location, activity, outlook.marineCoverage, strings)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                }
+            summary?.let { DaylightConditions(it, activity) }
+            ShortDay(outlook, scorePrecision)
+            if (activity == ActivityType.BEACH && coastal && outlook.marineCoverage != MarineCoverage.FULL &&
+                ForecastIssue.SEA_UNAVAILABLE !in data.errors)
+                Text(strings.coverage(outlook.marineCoverage), style = MaterialTheme.typography.bodySmall)
             DataNotice(data, now)
         }
     }
@@ -712,7 +769,7 @@ internal fun DataNotice(data: ActivityForecastData, now: Instant) {
     val warnings = buildList<Pair<String, Boolean>> {
         addAll(data.errors.map { strings(it) to true })
         if (data.sources.any { it.refreshFailed }) add(localizedString(R.string.refresh_failed) to false)
-        if (data.sources.any { !ForecastCache.isFresh(it.fetchedAt, now) }) add(localizedString(R.string.forecast_outdated) to false)
+        else if (data.sources.any { !ForecastCache.isFresh(it.fetchedAt, now) }) add(localizedString(R.string.forecast_outdated) to false)
         if (data.sources.any { it.persistenceFailed }) add(localizedString(R.string.save_failed) to false)
     }
     warnings.forEach { (text, error) ->
@@ -751,3 +808,14 @@ internal val ActivityType.icon: Int get() = when (this) {
     ActivityType.BEACH -> R.drawable.ic_beach
     ActivityType.HIKING -> R.drawable.ic_walk
 }
+
+@Composable
+internal fun canaryLabel(place: HayPlanLocation): String? =
+    if (place.zone != place.area.zone) localizedString(R.string.canary_time) else null
+
+@Composable
+private fun areaLabel(area: PlaceArea) = localizedString(when (area) {
+    PlaceArea.ASTURIAS -> R.string.area_asturias
+    PlaceArea.GRAN_CANARIA -> R.string.area_gran_canaria
+    PlaceArea.SPAIN -> R.string.area_spain
+})

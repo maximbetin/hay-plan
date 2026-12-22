@@ -5,19 +5,16 @@
     <string name="settings">Ajustes</string>
     <string name="refresh">Actualizar</string>
     <string name="comfort_disclaimer">Previsión de comodidad, no garantía de seguridad · consulta las condiciones locales</string>
-    <string name="no_daylight_remains">Ya no quedan horas de luz</string>
-    <string name="choose_tomorrow">Elige mañana para ver las mejores opciones.</string>
+    <string name="no_daylight_remains">Ya no quedan horas completas de luz</string>
     <string name="view_tomorrow">Ver mañana</string>
-    <string name="places_ranked">Lugares, de mejor a peor</string>
-    <string name="show_all_places">Ver todos los lugares</string>
-    <string name="week_grid_key">Más puntos indican mejor previsión lejana · ! indica un aviso</string>
+    <string name="places_ranked">Mejores opciones</string>
+    <string name="show_all_places">Ver todos</string>
     <string name="best_three_hours">Mejores 3 horas</string>
     <string name="window_all_remaining_daylight">Toda la luz restante</string>
     <string name="unavailable">No disponible</string>
     <string name="daylight_hours">Hora a hora</string>
-    <string name="no_daylight_hours">No quedan horas de luz disponibles.</string>
     <string name="close">Cerrar</string>
-    <string name="daylight_conditions">Tiempo durante el día</string>
+    <string name="daylight_conditions">Condiciones</string>
     <string name="long_range_timing_hidden">No se muestra la hora exacta en previsiones a largo plazo</string>
     <string name="long_range_scores_hidden">Las puntuaciones exactas de comodidad se ocultan en previsiones a largo plazo.</string>
     <string name="personal_score_note">Puntuación orientativa según el tiempo; no mide la fiabilidad de la previsión ni garantiza la seguridad.</string>
@@ -33,28 +30,23 @@
     <string name="more_conditions">Ver más</string>
     <string name="fewer_conditions">Ver menos</string>
     <string name="incomplete_hour">Faltan datos para esta hora.</string>
-    <string name="daily_notification">Notificación diaria de planes</string>
+    <string name="daily_notification">Aviso diario</string>
     <string name="daily_notification_time">Hora · %1$s</string>
     <string name="daily_notification_around">Alrededor de las %1$s · hora de Asturias</string>
     <string name="notification_permission_required">Se solicitará permiso al activarla</string>
     <string name="notification_blocked">Las notificaciones están bloqueadas en los ajustes de Android</string>
     <string name="language">Idioma</string>
-    <string name="weekly_outlook">Comodidad durante 7 días</string>
     <string name="today_uses_remaining_daylight">Hoy solo cuenta la luz restante.</string>
-    <string name="weekly_outlook_day_description">%1$s: comodidad diurna %2$s%3$s</string>
     <string name="weekly_outlook_warning_suffix">; aviso: %1$s</string>
     <string name="week">Semana</string>
     <string name="week_best">Lo mejor de la semana</string>
-    <string name="week_nothing_good">Nada bueno esta semana</string>
+    <string name="week_nothing_good">Ningún día valorado como bueno</string>
     <string name="week_cell_description">%1$s, %2$s: %3$s%4$s</string>
     <string name="change_place">Cambiar de lugar</string>
     <string name="choose_place">Elige un lugar</string>
     <string name="area_asturias">Asturias</string>
     <string name="area_gran_canaria">Gran Canaria</string>
     <string name="canary_time">Hora canaria</string>
-    <string name="compare_island">Comparar en Gran Canaria</string>
-    <string name="daylight_sea">Agua %1$s · Olas %2$s</string>
-    <string name="daylight_sky">Nubes %1$s · Visibilidad %2$s</string>
     <string name="sea_estimate">Los datos del mar son estimaciones de la zona. Antes de nadar, comprueba la bandera y las condiciones de la playa.</string>
     <string name="area_spain">España</string>
 
@@ -63,11 +55,6 @@
         <item quantity="other">%1$d de %2$d horas con buen tiempo</item>
         <item quantity="many">%1$d de %2$d horas con buen tiempo</item>
     </plurals>
-    <plurals name="hours_rated">
-        <item quantity="one">%1$d/%2$d hora valorada</item>
-        <item quantity="other">%1$d/%2$d horas valoradas</item>
-        <item quantity="many">%1$d/%2$d horas valoradas</item>
-    </plurals>
     <plurals name="score_reduced_points">
         <item quantity="one">Se resta %1$d punto</item>
         <item quantity="other">Se restan %1$d puntos</item>
@@ -75,8 +62,8 @@
     </plurals>
     <string name="loading_forecasts">Cargando previsiones…</string>
     <string name="no_forecasts">No hay previsiones. Pulsa Actualizar.</string>
-    <string name="daylight_overall">Día completo</string>
-    <string name="remaining_daylight">Luz restante</string>
+    <string name="daylight_overall">Durante el día</string>
+    <string name="remaining_daylight">Lo que queda de hoy</string>
     <string name="show_score_calculation">Cómo funciona la puntuación ▾</string>
     <string name="hide_score_calculation">Ocultar guía ▴</string>
     <string name="score_calculation_hiking">Puntuación del día: media de todas las horas de luz. Cada hora combina factores meteorológicos sobre 100 y aplica los límites necesarios. Toca una hora para ver el desglose.</string>
@@ -88,4 +75,21 @@
     <string name="refresh_failed">No se ha podido actualizar · se usa la previsión guardada</string>
     <string name="forecast_outdated">La previsión puede no estar actualizada</string>
     <string name="save_failed">No se ha podido guardar la previsión</string>
+    <string name="alert_here">Recibir avisos de %1$s</string>
+    <string name="alert_default">Gijón y Oviedo</string>
+    <string name="alert_reset">Volver a Gijón y Oviedo</string>
+    <string name="system_language">Idioma del sistema</string>
+    <string name="auto_places">Todos los lugares</string>
+    <string name="compare_area">Comparar lugares en %1$s</string>
+    <string name="week_unrated">Faltan datos</string>
+    <string name="short_day">Horas restantes · %1$s</string>
+    <string name="hour_head">Hora</string>
+    <string name="hour_feels">Sens.</string>
+    <string name="hour_rain">Lluvia</string>
+    <string name="hour_wind">Viento</string>
+    <string name="hour_rating">Nota</string>
+    <string name="hour_description">%1$s · Sensación %2$s · Lluvia %3$s · Viento %4$s · %5$s</string>
+    <string name="hour_breeze">Viento %1$s · Nubes %2$s</string>
+    <string name="week_outlook">Desde el %1$s, previsión orientativa</string>
+    <string name="after_window">A las %1$s baja a «%2$s»</string>
 </resources>

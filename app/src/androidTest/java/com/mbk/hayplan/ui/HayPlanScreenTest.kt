@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.mbk.hayplan.data.ActivityForecastData
 import com.mbk.hayplan.data.Coordinates
 import com.mbk.hayplan.data.CoastalReference
@@ -39,6 +40,8 @@ class HayPlanScreenTest {
             CompositionLocalProvider(LocalUiStrings provides UiStrings(language)) {
                 HayPlanTheme {
                     HayPlanScreen(state, language = language,
+                        onAreaSelected = { state = state.useArea(it).planned() },
+                        onDateSelected = { state = state.selectDate(it).planned() },
                         onPlaceSelected = { state = state.selectLocation(it).planned() },
                         onActivitySelected = { state = state.selectActivity(it).planned() },
                         onLocationSelected = { state = state.openLocation(it).planned() },
@@ -58,17 +61,17 @@ class HayPlanScreenTest {
         show(HayPlanUiState(forecasts = forecasts, dates = listOf(date), now = date.atTime(7, 0),
             isLoading = false), AppLanguage.SPANISH)
 
-        compose.onNodeWithText("Gijón").performClick()
+        compose.onNodeWithText("Todos los lugares").performClick()
         compose.onNodeWithText("Gran Canaria").performClick()
         compose.onNodeWithText("Tejeda").assertDoesNotExist()
         compose.onNodeWithText("Las Nieves").performClick()
         compose.onNodeWithText("Hora canaria").assertIsDisplayed()
-        compose.onNodeWithText("Agua 20,0–21,0°C · Olas 0,8 m máx.").assertIsDisplayed()
+        compose.onNodeWithText("Agua 20–21°C · Olas 0,8 m", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Paseíto").performClick()
-        compose.onNodeWithText("Nubes ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Viento ", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Agua ", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Agaete").performClick()
-        compose.onNodeWithText("Tejeda").performClick()
+        compose.onNodeWithText("Tejeda").performScrollTo().performClick()
         compose.onNodeWithText("Tejeda").assertHasClickAction()
     }
 
@@ -137,11 +140,30 @@ class HayPlanScreenTest {
             isLoading = false,
         ))
 
-        compose.onNodeWithText("Week place").assertHasClickAction()
+        compose.onNodeWithText("All places").assertHasClickAction()
         compose.onNodeWithContentDescription("Week place, Sat 05/09: Excellent, 100/100").performClick()
         compose.onNodeWithText("Hour by hour").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Week place").assertHasClickAction()
+        compose.onNodeWithText("All places").assertHasClickAction()
+    }
+
+    @Test fun dayComparisonDetailAndWeekAreReachableInSpanish() {
+        val date = LocalDate.of(2026, 9, 3)
+        val dates = listOf(date, date.plusDays(1))
+        val data = ActivityForecastData(dates.flatMap { SampleForecast.forDate(it) })
+        val places = LocationCatalog.locations.filter { it.id in setOf("gijon", "llanes") }.map { LocationForecast(it, data) }
+        show(HayPlanUiState(forecasts = places, dates = dates, now = date.atTime(7, 0),
+            isLoading = false), AppLanguage.SPANISH)
+        compose.onNodeWithText("Mañana · 04/09").performScrollTo().performClick()
+        compose.onNodeWithText("Mejores opciones").assertIsDisplayed()
+        compose.onNodeWithText("Gijón · San Lorenzo").performScrollTo().performClick()
+        compose.onNodeWithText("Hora a hora").assertIsDisplayed()
+        compose.onNodeWithText("Hoy · 03/09").performScrollTo().performClick()
+        compose.onNodeWithText("Hoy · 03/09 · San Lorenzo").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Atrás").performClick()
+        compose.onNodeWithText("Mejores opciones").assertIsDisplayed()
+        compose.onNodeWithText("Semana").performClick()
+        compose.onNodeWithText("Semana").assertIsSelected()
     }
 
     @Test fun longRangeOutlookHidesExactScoresAndBestWindowTiming() {
@@ -240,9 +262,9 @@ class HayPlanScreenTest {
         compose.onNodeWithContentDescription("Ajustes").assertHasClickAction()
         compose.onNodeWithText("Playita").assertIsSelected()
         compose.onNodeWithText("Paseíto").assertHasClickAction()
-        compose.onNodeWithText("Lugar").assertHasClickAction()
+        compose.onNodeWithText("Todos los lugares").assertHasClickAction()
         compose.onNodeWithContentDescription("Ajustes").performClick()
-        compose.onNodeWithText("Notificación diaria de planes").assertHasClickAction().assertIsDisplayed()
+        compose.onNodeWithText("Aviso diario").assertHasClickAction().assertIsDisplayed()
         compose.onNodeWithText("Hora · 09:00").assertHasClickAction().assertIsDisplayed()
     }
 }

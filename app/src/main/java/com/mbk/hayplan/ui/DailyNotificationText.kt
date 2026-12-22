@@ -21,6 +21,14 @@ object DailyNotificationFormatter {
                 "Previsión guardada" else "Saved forecast",
         )
 
+    fun single(name: String, recommendation: PlaceRecommendation, language: AppLanguage, savedForecast: Boolean) =
+        DailyNotificationText(
+            title = name,
+            body = place(name, recommendation, language).removePrefix("$name: "),
+            subText = if (!savedForecast) null else if (language == AppLanguage.SPANISH)
+                "Previsión guardada" else "Saved forecast",
+        )
+
     private fun place(name: String, recommendation: PlaceRecommendation, language: AppLanguage): String {
         val activity = when (recommendation.activity) {
             RecommendedActivity.BEACH -> if (language == AppLanguage.SPANISH) "playa" else "beach"

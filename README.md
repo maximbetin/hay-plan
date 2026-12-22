@@ -14,17 +14,16 @@ Older builds signed with another key require uninstalling first, which removes l
 
 ## Use
 
-1. Choose **Beach** or **Walk** (in Spanish, *Playita* and *Paseíto*). Tap the place name and choose a location in Asturias, Gran Canaria or Spain. The app remembers the area and ranks its locations by their best day this week.
-2. The week opens on a recommended place. Tap a cell for the day's details and use Back to return. Gran Canaria also has a weekly comparison grid for the island, with the top ten places shown first.
-3. Beach shows the named beach, estimated sea surface temperature and waves. Walk shows cloud cover and visibility. The best three hours are highlighted separately from the daylight summary.
-4. Tap a location for its 7-day chart, hourly results with the best three hours highlighted, and score explanations. Tap the place name to switch to another location without going back. Date and activity changes keep that location open.
-5. Use **Refresh** to bypass the one-hour forecast cache. If updating fails, saved data is used for at most 12 hours and clearly labelled.
-6. The app follows English or Spanish system language by default. Open **Settings** to override it; the choice is saved on the phone. Light and dark system themes are supported.
-7. Optionally enable the **Daily plan notification** in Settings and choose a time. Around that time in Asturias, a compact notification recommends Beach or walking for Gijón and walking for Oviedo; tap it to open today’s overview.
+1. Select **Beach** or **Walk** (*Playita* or *Paseíto*). Use the place picker to compare Asturias, Gran Canaria or Spain, or keep one location above the comparison.
+2. **Week** shows the best available days for both activities. Choose any date to compare places on that day. Scroll the date strip for later outlooks. Each list initially shows the ten best destinations.
+3. Open a weekly cell or day card for hourly conditions. Change day, activity or place in the detail. Back returns to the comparison. Tap an hour for the weather and scoring breakdown.
+4. **Refresh** bypasses the one-hour cache. If updating fails, saved forecasts are clearly labelled and usable for at most 12 hours.
+5. **Settings** offers English, Spanish or the system language. The theme follows the device.
+6. Optional daily alerts cover Gijón and Oviedo by default. Choose a place or open its detail to set it as the sole alert destination in Settings. Delivery follows Asturias time. Tap the alert to open the recommended plan.
 
 Dates three through six use rating bands on cards and charts, with exact heuristic scores available only inside calculation details. Dates seven days away and later are lower-confidence outlooks that also hide exact scores and best-window timing.
 
-**Gran Canaria** uses Canary Islands time. On phones set to Atlantic/Canary it is the default area until you pick another one.
+**Gran Canaria and Tenerife** use Canary Islands time. On phones set to Atlantic/Canary it is the default area until you pick another one.
 Walk includes Tejeda, Artenara, Teror, Firgas, Fataga, Santa Lucía de Tirajana, Agüimes, Valsequillo,
 Santa Brígida, Vega de San Mateo and the ten coastal locations below.
 

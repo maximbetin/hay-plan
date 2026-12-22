@@ -23,7 +23,9 @@ data class HayPlanLocation(
     val coast: CoastalReference? = null,
     val weatherReference: String? = null,
     val area: PlaceArea = PlaceArea.ASTURIAS,
-)
+) {
+    val zone: ZoneId get() = if (id == "tenerife") PlaceArea.GRAN_CANARIA.zone else area.zone
+}
 
 object LocationCatalog {
     val zone: ZoneId = PlaceArea.ASTURIAS.zone

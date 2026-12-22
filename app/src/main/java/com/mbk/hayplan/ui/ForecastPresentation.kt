@@ -3,6 +3,7 @@ package com.mbk.hayplan.ui
 import com.mbk.hayplan.domain.ActivityOutlook
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.HourlyConditions
+import com.mbk.hayplan.domain.HourlyAssessment
 import com.mbk.hayplan.domain.MarineCoverage
 import com.mbk.hayplan.domain.DayUnavailableReason
 import com.mbk.hayplan.domain.Rating
@@ -21,6 +22,7 @@ internal data class DayWeatherSummary(
     val headline: String,
     val values: List<WeatherValue>,
     val clouds: String,
+    val wind: String,
     val visibility: String,
     val sea: SeaSummary?,
 )
@@ -117,7 +119,7 @@ internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyCondi
         }
     }
     return DayWeatherSummary("Feels $feels · Rain chance $chance\nGusts $gusts · Clouds $clouds",
-        details, clouds, visibility, sea)
+        details, clouds, wind, visibility, sea)
 }
 
 internal fun cardConditions(summary: DayWeatherSummary?, activity: ActivityType, coastal: Boolean,
@@ -234,3 +236,14 @@ internal fun daylightHasEnded(
     outlooks.all { it.hourly.isEmpty() && it.dayUnavailableReason == DayUnavailableReason.NoHoursRemaining }
 
 private fun number(value: Double) = String.format(Locale.US, "%.1f", value)
+
+/** Only describe a drop if every intervening hour has a rating. */
+internal fun ActivityOutlook.firstDropAfterWindow(): HourlyAssessment? {
+    val window = bestWindow ?: return null
+    for (hour in hourly) {
+        if (hour.time.toLocalTime() < window.end) continue
+        val score = hour.evaluation?.score ?: return null
+        if (ratingFor(score) < window.rating) return hour
+    }
+    return null
+}

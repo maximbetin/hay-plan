@@ -38,9 +38,10 @@ class DailyPlanWorker(context: Context, parameters: WorkerParameters) : Coroutin
         DailyPlanScheduler.enqueueNext(applicationContext, settings)
 
         val nowInstant = Instant.now()
-        val now = LocalDateTime.ofInstant(nowInstant, LocationCatalog.zone)
         val language = selectedLanguage()
-        val notificationLocations = LocationCatalog.locations.filter { it.id == "gijon" || it.id == "oviedo" }
+        val picked = LocationCatalog.locations.find { it.id == settings.placeId }
+        val notificationLocations = if (picked != null) listOf(picked)
+            else LocationCatalog.locations.filter { it.id == "gijon" || it.id == "oviedo" }
         val repository = ForecastRepository(OpenMeteoClient(
             ForecastCache(File(applicationContext.noBackupFilesDir, "forecasts"))), notificationLocations)
         val forecasts = try {
@@ -48,47 +49,35 @@ class DailyPlanWorker(context: Context, parameters: WorkerParameters) : Coroutin
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return retryOrNotifyUnavailable(language)
+            emptyList()
         }
-        val gijon = forecasts.firstOrNull { it.location.id == "gijon" }
-        val oviedo = forecasts.firstOrNull { it.location.id == "oviedo" }
-        if (gijon == null || oviedo == null) return retryOrNotifyUnavailable(language)
-
-        val gijonCoastalWeatherAvailable = gijon.beach.hours.isNotEmpty() &&
-            ForecastIssue.BEACH_WEATHER_FALLBACK !in gijon.beach.errors
-        val essentialWeatherAvailable = gijon.weather.hours.isNotEmpty() &&
-            gijonCoastalWeatherAvailable && oviedo.weather.hours.isNotEmpty()
-        if (DailyNotificationRetryPolicy.shouldRetry(runAttemptCount, essentialWeatherAvailable)) {
-            return Result.retry()
+        fun com.mbk.hayplan.data.LocationForecast.hasCoastalWeather() =
+            location.coast != null && beach.hours.isNotEmpty() && ForecastIssue.BEACH_WEATHER_FALLBACK !in beach.errors
+        val available = forecasts.size == notificationLocations.size && forecasts.all {
+            it.weather.hours.isNotEmpty() && (it.location.coast == null || it.hasCoastalWeather())
         }
+        if (DailyNotificationRetryPolicy.shouldRetry(runAttemptCount, available)) return Result.retry()
 
-        val date = now.toLocalDate()
-        val gijonBeach = DayPlanner.forDate(gijon.beach.hours, date, now, ActivityType.BEACH)
-        val gijonHiking = DayPlanner.forDate(gijon.weather.hours, date, now, ActivityType.HIKING)
-        val oviedoHiking = DayPlanner.forDate(oviedo.weather.hours, date, now, ActivityType.HIKING)
-        val plan = DailyRecommendationPlanner.create(
-            gijonBeach,
-            gijonHiking,
-            oviedoHiking,
-            gijonCoastalWeatherAvailable = gijonCoastalWeatherAvailable,
-        )
-        val gijonSources = if (plan.gijon.activity == RecommendedActivity.BEACH)
-            gijon.beach.sources else gijon.weather.sources
-        val sources = gijonSources + oviedo.weather.sources
-        val saved = sources.any { it.refreshFailed || !ForecastCache.isFresh(it.fetchedAt, nowInstant) }
-        val text = DailyNotificationFormatter.format(plan, language, saved)
-        showNotification(text.title, text.body, text.subText, language)
-        return Result.success()
-    }
-
-    private fun retryOrNotifyUnavailable(language: AppLanguage): Result {
-        if (DailyNotificationRetryPolicy.shouldRetry(runAttemptCount, essentialForecastAvailable = false)) {
-            return Result.retry()
+        val recommendations = notificationLocations.map { place ->
+            val forecast = forecasts.find { it.location.id == place.id }
+                ?: return@map PlaceRecommendation(RecommendedActivity.UNAVAILABLE)
+            val now = LocalDateTime.ofInstant(nowInstant, place.zone)
+            val walk = DayPlanner.forDate(forecast.weather.hours, now.toLocalDate(), now, ActivityType.HIKING)
+            val beach = place.coast?.let {
+                DayPlanner.forDate(forecast.beach.hours, now.toLocalDate(), now, ActivityType.BEACH)
+            }
+            DailyRecommendationPlanner.forPlace(beach, walk, forecast.hasCoastalWeather())
         }
-        val unavailable = PlaceRecommendation(RecommendedActivity.UNAVAILABLE)
-        val text = DailyNotificationFormatter.format(
-            DailyRecommendations(unavailable, unavailable), language, savedForecast = false)
-        showNotification(text.title, text.body, text.subText, language)
+        val saved = notificationLocations.zip(recommendations).any { (place, recommendation) ->
+            val forecast = forecasts.find { it.location.id == place.id } ?: return@any false
+            val data = if (recommendation.activity == RecommendedActivity.BEACH) forecast.beach else forecast.weather
+            data.sources.any { it.refreshFailed || !ForecastCache.isFresh(it.fetchedAt, nowInstant) }
+        }
+        val text = if (picked != null) DailyNotificationFormatter.single(picked.name, recommendations.single(), language, saved)
+            else DailyNotificationFormatter.format(DailyRecommendations(recommendations[0], recommendations[1]), language, saved)
+        val index = recommendations.indexOfFirst { it.window != null }.coerceAtLeast(0)
+        val activity = if (recommendations[index].activity == RecommendedActivity.BEACH) ActivityType.BEACH else ActivityType.HIKING
+        showNotification(text.title, text.body, text.subText, language, notificationLocations[index].id, activity)
         return Result.success()
     }
 
@@ -98,7 +87,8 @@ class DailyPlanWorker(context: Context, parameters: WorkerParameters) : Coroutin
             AppLanguage.fromCode(preferences.getString("language", null)) else AppLanguage.fromSystem()
     }
 
-    private fun showNotification(title: String, body: String, subText: String?, language: AppLanguage) {
+    private fun showNotification(title: String, body: String, subText: String?, language: AppLanguage,
+                                 place: String, activity: ActivityType) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -107,6 +97,8 @@ class DailyPlanWorker(context: Context, parameters: WorkerParameters) : Coroutin
         val channelName = if (language == AppLanguage.SPANISH) "Plan diario" else "Daily plan"
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, channelName, NotificationManager.IMPORTANCE_DEFAULT))
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            putExtra("plan_place", place)
+            putExtra("plan_activity", activity.name)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
         val pendingIntent = PendingIntent.getActivity(applicationContext, 0, intent,

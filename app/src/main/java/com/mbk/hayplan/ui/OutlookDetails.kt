@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mbk.hayplan.R
 import com.mbk.hayplan.domain.*
-import java.time.LocalDate
+import kotlin.math.roundToInt
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -41,14 +41,21 @@ internal sealed interface DetailTarget {
 @Composable
 internal fun DaylightConditions(summary: DayWeatherSummary, activity: ActivityType) {
     val strings = LocalUiStrings.current
-    val sea = summary.sea
-    val conditions = when {
-        sea != null -> localizedString(R.string.daylight_sea, strings(sea.water), strings(sea.waves))
-        activity == ActivityType.HIKING -> localizedString(R.string.daylight_sky,
-            strings(summary.clouds), strings(summary.visibility))
-        else -> return
+    val lines = cardConditions(summary, activity, summary.sea != null, strings.language)?.lines().orEmpty()
+    lines.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    if (activity == ActivityType.BEACH) {
+        lines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    } else {
+        Text(localizedString(R.string.hour_breeze, strings(compactValue(summary.wind)), strings(summary.clouds)),
+            style = MaterialTheme.typography.bodySmall)
     }
-    Text(conditions, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun ShortDay(outlook: ActivityOutlook, precision: ScorePrecision) {
+    if (outlook.day == null || outlook.hourly.size !in 1..2 || precision == ScorePrecision.HIDDEN) return
+    val range = timeRange(outlook.hourly.first().time.toLocalTime(), outlook.hourly.last().time.plusHours(1).toLocalTime())
+    Text(localizedString(R.string.short_day, range), style = MaterialTheme.typography.titleSmall)
 }
 
 /** Same reading order as an overview card: rating, context, conditions, warning, then the best window. */
@@ -60,8 +67,6 @@ internal fun DayOverview(
     remainingToday: Boolean,
     coastal: Boolean,
     scorePrecision: ScorePrecision,
-    sourceLine: String?,
-    notices: @Composable () -> Unit,
     onDayClick: () -> Unit,
     onWindowClick: () -> Unit,
 ) {
@@ -94,6 +99,11 @@ internal fun DayOverview(
             }
             summary?.let { DaylightConditions(it, outlook.activity) }
         }
+        val window = outlook.bestWindow
+        if (window == null) {
+            if (remainingToday) ShortDay(outlook, scorePrecision)
+            return@Column
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier.fillMaxWidth().clickable(role = Role.Button,
@@ -105,9 +115,7 @@ internal fun DayOverview(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(localizedString(R.string.best_three_hours), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val window = outlook.bestWindow
-                if (window == null) Text(strings.windowUnavailable(outlook.windowUnavailableReason), style = MaterialTheme.typography.bodySmall)
-                else {
+                Column {
                     val wholePeriod = scorePrecision != ScorePrecision.HIDDEN && windowCoversAllHours(outlook)
                     Text(when {
                         scorePrecision == ScorePrecision.HIDDEN -> localizedString(R.string.long_range_timing_hidden)
@@ -130,6 +138,13 @@ internal fun DayOverview(
             Text("›", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (scorePrecision != ScorePrecision.HIDDEN && window.rating >= Rating.GOOD) {
+            outlook.firstDropAfterWindow()?.let { hour ->
+                Text(localizedString(R.string.after_window, hour.time.toLocalTime().format(TIME),
+                    strings.rating(ratingFor(requireNotNull(hour.evaluation).score))),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -144,9 +159,7 @@ internal fun LazyListScope.outlookDetails(
     remainingToday: Boolean,
     coastal: Boolean,
     scorePrecision: ScorePrecision,
-    weeklyOutlook: List<DatedOutlook>,
-    selectedDate: LocalDate,
-    today: LocalDate,
+    byTime: Map<LocalDateTime, HourlyConditions>,
     sourceLine: String?,
     notices: @Composable () -> Unit,
     target: MutableState<DetailTarget?>,
@@ -155,33 +168,26 @@ internal fun LazyListScope.outlookDetails(
         Surface(Modifier.padding(bottom = 14.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                 DayOverview(outlook, label, summary, remainingToday, coastal, scorePrecision,
-                    sourceLine, notices,
                     onDayClick = { target.value = DetailTarget.Day },
                     onWindowClick = { target.value = DetailTarget.Window })
             }
         }
     }
+    item(key = "notices") { notices() }
     if (outlook.hourly.isNotEmpty()) {
         item(key = "hours-heading") {
             Text(localizedString(R.string.daylight_hours), Modifier.padding(bottom = 6.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
+        item(key = "columns") { HourColumns() }
         hourRows(outlook, if (scorePrecision != ScorePrecision.HIDDEN) outlook.bestWindow else null,
             outlook.marineCoverage == MarineCoverage.MIXED,
-            scorePrecision == ScorePrecision.EXACT) { target.value = DetailTarget.Hour(it) }
-    } else if (outlook.dayUnavailableReason != DayUnavailableReason.MissingDaylightBounds) item {
-        Text(localizedString(R.string.no_daylight_hours), style = MaterialTheme.typography.bodyMedium)
-    }
-    if (weeklyOutlook.size >= 2) item(key = "weekly") {
-        Box(Modifier.padding(top = 18.dp, bottom = 14.dp)) {
-            WeeklyScoreOutlook(weeklyOutlook, selectedDate, today)
-        }
+            scorePrecision == ScorePrecision.EXACT, byTime) { target.value = DetailTarget.Hour(it) }
     }
     item(key = "context") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             sourceLine?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            notices()
         }
     }
 }
@@ -225,9 +231,9 @@ internal fun DetailSheet(
     }
 }
 
-/** Dense rows on one visual surface; the best window is a tinted run rather than a border on each hour. */
+/** Hourly conditions use the weather record for that exact local timestamp. */
 private fun LazyListScope.hourRows(outlook: ActivityOutlook, best: BestWindow?, showCoverage: Boolean,
-                                   showExactScore: Boolean, onClick: (LocalDateTime) -> Unit) {
+                                   showExactScore: Boolean, byTime: Map<LocalDateTime, HourlyConditions>, onClick: (LocalDateTime) -> Unit) {
     val last = outlook.hourly.lastIndex
     itemsIndexed(outlook.hourly, key = { _, hour -> hour.time.toString() }) { index, hour ->
         val shape = RoundedCornerShape(
@@ -237,45 +243,67 @@ private fun LazyListScope.hourRows(outlook: ActivityOutlook, best: BestWindow?, 
             Column(Modifier.padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == last) 4.dp else 0.dp)) {
                 if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant)
-                HourRow(hour, best, showCoverage, showExactScore) { onClick(hour.time) }
+                HourRow(hour, best, showCoverage, showExactScore, byTime[hour.time]) { onClick(hour.time) }
             }
         }
     }
 }
 
 @Composable
+private fun useTable(): Boolean {
+    val width = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    return with(androidx.compose.ui.platform.LocalDensity.current) { width.toDp() >= 360.dp && fontScale <= 1.15f }
+}
+
+@Composable
+private fun HourColumns() {
+    val wide = useTable()
+    if (wide) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        listOf(R.string.hour_head, R.string.hour_feels, R.string.hour_rain, R.string.hour_wind, R.string.hour_rating)
+            .forEachIndexed { index, id ->
+                Text(localizedString(id), Modifier.weight(if (index == 3) 1.35f else 1f),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+    }
+}
+
+@Composable
 private fun HourRow(hour: HourlyAssessment, best: BestWindow?, showCoverage: Boolean,
-                    showExactScore: Boolean, onClick: () -> Unit) {
+                    showExactScore: Boolean, weather: HourlyConditions?, onClick: () -> Unit) {
     val strings = LocalUiStrings.current
     val time = hour.time.toLocalTime()
     val isBest = best != null && !time.isBefore(best.start) && time.isBefore(best.end)
     val score = hour.evaluation?.score
-    val scoreColor = score?.let { currentRatingColor(it) } ?: MaterialTheme.colorScheme.onSurface
     val rating = score?.let { strings.rating(ratingFor(it)) } ?: localizedString(R.string.unavailable)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-        .background(if (isBest) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
-        .semantics(mergeDescendants = true) {}
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(time.format(TIME), Modifier.width(52.dp), style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            val tags = listOfNotNull(
-                localizedString(R.string.best_three_hours).takeIf { best?.start == time },
-                hour.evaluation?.takeIf { showCoverage }?.let { strings.coverage(it.marineCoverage) },
-            )
-            if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // The bar carries the rating visually; screen readers get the word instead.
-            if (showExactScore && score != null) Box(Modifier.fillMaxWidth().height(6.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(999.dp))
-                .semantics { contentDescription = rating }) {
-                Box(Modifier.fillMaxWidth(score / 100f).fillMaxHeight()
-                    .background(currentRatingColor(score), RoundedCornerShape(999.dp)))
-            } else Text(rating, style = MaterialTheme.typography.bodyMedium, color = scoreColor)
+    val value = if (showExactScore && score != null) score.toString() else rating
+    val feels = weather?.apparentTemperatureC?.takeIf { it.isFinite() }?.let { "${it.roundToInt()}°" } ?: "—"
+    val rain = weather?.precipitationProbabilityPercent?.let { "$it%" } ?: "—"
+    val wind = weather?.windSpeedKmh?.takeIf { it.isFinite() }?.let { "${it.roundToInt()} km/h" } ?: "—"
+    val description = localizedString(R.string.hour_description, time.format(TIME), feels, rain, wind,
+        if (showExactScore && score != null) "$rating · $score/100" else rating)
+    val tags = listOfNotNull(
+        localizedString(R.string.best_three_hours).takeIf { best?.start == time },
+        hour.evaluation?.takeIf { showCoverage }?.let { strings.coverage(it.marineCoverage) },
+    )
+    val wide = useTable()
+    val background = if (isBest) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(background)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.Center) {
+        if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary)
+        if (!wide) Text(description, style = MaterialTheme.typography.bodyMedium)
+        else Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+            verticalAlignment = Alignment.CenterVertically) {
+            listOf(time.format(TIME), feels, rain, wind, value).forEachIndexed { i, label ->
+                Text(label, Modifier.weight(if (i == 3) 1.35f else 1f),
+                    style = if (i == 4 && (!showExactScore || score == null)) MaterialTheme.typography.labelSmall
+                        else MaterialTheme.typography.bodySmall,
+                    fontWeight = if (i == 0 || i == 4) FontWeight.Bold else FontWeight.Normal,
+                    color = if (i == 4 && score != null) currentRatingColor(score) else MaterialTheme.colorScheme.onSurface)
+            }
         }
-        if (showExactScore && score != null) Text("$score", style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold, color = scoreColor)
-        Text("›", Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        hour.evaluation?.warnings?.let(::primaryWarning)?.let { WarningLine(strings(it), it) }
     }
 }
 
@@ -311,8 +339,6 @@ private fun DayInspection(outlook: ActivityOutlook, @StringRes label: Int, summa
     }
     if (day == null) {
         Text(strings.dayUnavailable(outlook.dayUnavailableReason))
-        val rated = outlook.hourly.count { it.evaluation != null }
-        Text(localizedPlural(R.plurals.hours_rated, outlook.hourly.size, rated, outlook.hourly.size))
         outlook.warningPeriods.forEach {
             WarningLine(strings.warningPeriod(it), it.warning)
         }
@@ -387,8 +413,13 @@ private fun HourInspection(hour: HourlyAssessment?, time: LocalDateTime, activit
     if (activity == ActivityType.BEACH) coverageNote(coastal, evaluation.marineCoverage, strings.language)?.let {
         Text(it, style = MaterialTheme.typography.bodySmall)
     }
-    evaluation.factors.forEach { FactorRow(it, showPoints = showExactScore) }
-    if (showExactScore) {
+    var calculation by rememberSaveable { mutableStateOf(false) }
+    evaluation.warnings.forEach { WarningLine(strings(it), it) }
+    if (showExactScore) TextButton(onClick = { calculation = !calculation }) {
+        Text(localizedString(if (calculation) R.string.hide_score_calculation else R.string.show_score_calculation))
+    }
+    evaluation.factors.forEach { FactorRow(it, showPoints = calculation && showExactScore) }
+    if (showExactScore && calculation) {
         if (activity == ActivityType.BEACH && evaluation.availablePoints < 100) {
             Text(localizedString(R.string.supported_score_total, evaluation.supportedScoreBeforeLimits),
                 style = MaterialTheme.typography.bodySmall)
@@ -405,9 +436,8 @@ private fun HourInspection(hour: HourlyAssessment?, time: LocalDateTime, activit
         val deduction = scoreBeforeLimits - evaluation.score
         if (deduction > 0) Text(localizedPlural(R.plurals.score_reduced_points, deduction, deduction),
             color = MaterialTheme.colorScheme.error)
-    } else Text(localizedString(R.string.long_range_scores_hidden),
+    } else if (!showExactScore) Text(localizedString(R.string.long_range_scores_hidden),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    evaluation.warnings.forEach { WarningLine(strings(it), it) }
 }
 
 @Composable
@@ -485,7 +515,7 @@ internal fun WarningLine(text: String, warning: ForecastWarning) {
 // A clearly ordered ramp, red to deep green, so neighbouring ratings never read as the same colour.
 internal fun ratingColor(score: Int, darkTheme: Boolean = false) = when {
     score >= 90 -> if (darkTheme) Color(0xFF8EE6AE) else Color(0xFF17693A)
-    score >= 60 -> if (darkTheme) Color(0xFFC4E68A) else Color(0xFF4A7A12)
+    score >= 60 -> if (darkTheme) Color(0xFFC4E68A) else Color(0xFF365F10)
     score >= 40 -> if (darkTheme) Color(0xFFFFD86B) else Color(0xFF6E5200)
     score >= 20 -> if (darkTheme) Color(0xFFFFBE8A) else Color(0xFF8F4608)
     else -> if (darkTheme) Color(0xFFFFB4A9) else Color(0xFF8E2A1E)

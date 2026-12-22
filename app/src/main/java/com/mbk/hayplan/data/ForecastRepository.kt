@@ -12,7 +12,7 @@ class ForecastRepository(
     private val client: OpenMeteoClient,
     val locations: List<HayPlanLocation> = LocationCatalog.locations,
 ) {
-    suspend fun load(forceRefresh: Boolean = false): List<LocationForecast> = coroutineScope {
+    suspend fun load(forceRefresh: Boolean = false, locations: List<HayPlanLocation> = this.locations): List<LocationForecast> = coroutineScope {
         val requestSlots = Semaphore(MAX_PARALLEL_REQUESTS)
         // Hiking uses the town/reference point; Beach uses the actual coastal reference point.
         val weatherPoints = (locations.map { it.coordinates } +
@@ -43,9 +43,9 @@ class ForecastRepository(
                         listOf(ForecastIssue.SEA_UNAVAILABLE) else emptyList(),
                 )
             } ?: base
-            val localWeather = base.inZone(location.area.zone)
+            val localWeather = base.inZone(location.zone)
             LocationForecast(location, localWeather,
-                if (beach === base) localWeather else beach.inZone(location.area.zone))
+                if (beach === base) localWeather else beach.inZone(location.zone))
         }
     }
 

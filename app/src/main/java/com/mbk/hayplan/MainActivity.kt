@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HayPlanTheme {
-                HayPlanApp()
+                HayPlanApp(intent.getStringExtra("plan_place"), intent.getStringExtra("plan_activity"))
             }
         }
     }

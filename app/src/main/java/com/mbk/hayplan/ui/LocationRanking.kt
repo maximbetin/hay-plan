@@ -49,14 +49,26 @@ internal fun noBeach(forecast: LocationForecast, activity: ActivityType) =
 internal fun pickable(location: HayPlanLocation, activity: ActivityType) =
     location.coast != null || activity == ActivityType.HIKING
 
-internal fun HayPlanUiState.rankedPlaces(group: PlaceArea): List<LocationForecast> {
-    val outlooks = week?.takeIf { it.activity == activity }?.outlooks ?: return emptyList()
-    return rankLocationsForWeek(forecasts.filter {
-        it.location.area == group && pickable(it.location, activity) && it.location.id in outlooks
-    }, outlooks, activity, nowIn(group).toLocalDate())
+/** Several towns may refer to exactly the same beach. Keep aliases available in the picker. */
+internal fun List<LocationForecast>.distinctDestinations(activity: ActivityType, preferred: String?): List<LocationForecast> {
+    if (activity != ActivityType.BEACH) return this
+    val preferredCoast = firstOrNull { it.location.id == preferred }?.location?.coast?.coordinates
+    return filter { preferredCoast == null || it.location.coast?.coordinates != preferredCoast ||
+        it.location.id == preferred }.distinctBy { it.location.coast?.coordinates ?: it.location.id }
 }
 
-/** Week rows rank by each location's best day, so the headline is the first row that can hold it. */
+internal fun HayPlanUiState.rankedPlaces(group: PlaceArea, forDay: Boolean = false): List<LocationForecast> {
+    val places = forecasts.filter { it.location.area == group && pickable(it.location, activity) }
+    if (forDay) {
+        val day = plan?.takeIf { it.activity == activity && it.date == planDate } ?: return emptyList()
+        return rankLocations(places, day.outlooks, activity,
+            scorePrecision(day.date, nowIn(group).toLocalDate()) != ScorePrecision.EXACT)
+    }
+    val outlooks = week?.takeIf { it.activity == activity }?.outlooks ?: return emptyList()
+    return rankLocationsForWeek(places.filter { it.location.id in outlooks }, outlooks, activity,
+        nowIn(group).toLocalDate())
+}
+
 internal fun rankLocationsForWeek(
     forecasts: List<LocationForecast>,
     week: Map<String, List<DatedOutlook>>,

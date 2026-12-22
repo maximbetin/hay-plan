@@ -97,12 +97,12 @@ class LocationSelectionTest {
         assertNull(oviedo.coast)
     }
 
-    @Test fun `place picker accepts coastal places and resets on activity switch`() {
+    @Test fun `place picker accepts coastal places and keeps compatible places on activity switch`() {
         val state = HayPlanUiState(forecasts = listOf(forecast(gijon), forecast(oviedo)))
         assertNull(state.selectLocation("oviedo").selectedLocationId)
         val selected = state.selectLocation("gijon")
         assertEquals("gijon", selected.selectedLocationId)
-        assertNull(selected.selectActivity(ActivityType.HIKING).selectedLocationId)
+        assertEquals("gijon", selected.selectActivity(ActivityType.HIKING).selectedLocationId)
         // Inland towns are offered for Walk only.
         assertEquals("oviedo", state.selectActivity(ActivityType.HIKING).selectLocation("oviedo").selectedLocationId)
     }
@@ -159,6 +159,66 @@ class LocationSelectionTest {
         assertSame(state.forecasts, closed.forecasts)
         assertEquals(state.activity, closed.activity)
         assertEquals(state.selectedDate, closed.selectedDate)
+    }
+
+    @Test fun `opening a cell preserves the chosen place and an area resets it`() {
+        val places = listOf(gijon, LocationCatalog.locations.first { it.id == "llanes" }).map { forecast(it) }
+        val state = HayPlanUiState(forecasts = places, dates = listOf(date)).selectLocation("gijon")
+        val visit = state.openDay("llanes", date)
+        assertEquals("llanes", visit.openedLocationId)
+        assertEquals("gijon", visit.selectedLocationId)
+        assertEquals("llanes", visit.selectActivity(ActivityType.HIKING).openedLocationId)
+        assertNull(visit.useArea(PlaceArea.ASTURIAS).selectedLocationId)
+        assertNull(visit.useArea(PlaceArea.ASTURIAS).openedLocationId)
+    }
+
+    @Test fun `inland walk to beach leaves the detail in Asturias too`() {
+        val walk = HayPlanUiState(forecasts = listOf(forecast(oviedo)), activity = ActivityType.HIKING)
+            .selectLocation("oviedo").openLocation("oviedo")
+        val beach = walk.selectActivity(ActivityType.BEACH)
+        assertNull(beach.opened)
+        assertNull(beach.selectedLocationId)
+    }
+
+    @Test fun `same beach appears once in rankings while both towns remain for walks`() {
+        val places = LocationCatalog.locations.filter { it.id in setOf("aviles", "salinas") }.map { forecast(it) }
+        assertEquals(2, places.distinctDestinations(ActivityType.HIKING, null).size)
+        assertEquals("salinas", places.distinctDestinations(ActivityType.BEACH, "salinas").single().location.id)
+        assertEquals(1, places.distinctDestinations(ActivityType.BEACH, null).size)
+    }
+
+    @Test fun `a date ranking compares this date even when another day is better`() {
+        val other = LocationCatalog.locations.first { it.id == "llanes" }
+        val tomorrow = date.plusDays(1)
+        val data = ActivityForecastData(com.mbk.hayplan.data.SampleForecast.forDate(tomorrow))
+        val state = HayPlanUiState(forecasts = listOf(forecast(gijon), LocationForecast(other, data)),
+            dates = listOf(date, tomorrow), now = date.atTime(12, 0), selectedDate = date).planned()
+        assertEquals("gijon", state.rankedPlaces(state.area, true).first().location.id)
+        val next = state.selectDate(tomorrow).planned()
+        assertEquals("llanes", next.rankedPlaces(next.area, true).first().location.id)
+        assertFalse(next.weekView)
+        assertTrue(next.showWeek().weekView)
+    }
+
+    @Test fun `Tenerife uses island time while mainland comparisons use Madrid`() {
+        val island = LocationCatalog.locations.single { it.id == "tenerife" }
+        val instant = Instant.parse("2026-09-03T10:30:00Z")
+        assertEquals(PlaceArea.GRAN_CANARIA.zone, island.zone)
+        val state = HayPlanUiState(forecasts = listOf(forecast(island)), area = PlaceArea.SPAIN)
+            .atTime(instant).planned()
+        assertEquals(date.atTime(12, 0), state.plan!!.outlooks.getValue(island.id).hourly.single().time)
+    }
+
+    @Test fun `a later drop must not skip missing hours`() {
+        val hours = com.mbk.hayplan.data.SampleForecast.forDate(date)
+        val day = DayPlanner.forDate(hours, date, date.atStartOfDay(), ActivityType.HIKING)
+        val window = requireNotNull(day.bestWindow)
+        val drop = requireNotNull(day.firstDropAfterWindow())
+        assertFalse(drop.time.toLocalTime().isBefore(window.end))
+        val interrupted = day.copy(hourly = day.hourly.map {
+            if (it.time.toLocalTime() == window.end) it.copy(evaluation = null) else it
+        })
+        assertNull(interrupted.firstDropAfterWindow())
     }
 
     @Test fun `unknown town leaves state unchanged`() {
