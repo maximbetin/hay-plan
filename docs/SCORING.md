@@ -8,8 +8,9 @@ probability that an activity will be safe or enjoyable.
 ## Whole day versus best window
 
 1. Select the calendar date in the comparison area. Evaluate the hours in each place's
-   local time (Canary Islands time for Gran Canaria and Tenerife). Keep only complete daylight hours, entirely
-   inside sunrise/sunset. Today also excludes already-started hours.
+   local time (Canary Islands time for Gran Canaria and Tenerife). Keep hours that
+   start after sunrise and have at least 20 minutes of light before sunset. Today keeps the hour
+   in progress while 20 minutes of its light remain. Ranges that reach sunset end at sunset.
 2. Score every eligible hour independently. Walk normalizes its required factors to
    100. Beach keeps optional sea points unsupported when missing and therefore uses
    earned points against the full 100-point profile. Then apply any condition limits.
@@ -18,8 +19,10 @@ probability that an activity will be safe or enjoyable.
 4. Every expected daylight hour must have that activity's required weather inputs.
    Sunrise/sunset bounds also detect truncated forecast edges. Missing values or
    gaps mean no full-day rating; the app must not average only the known good hours.
-5. Independently evaluate contiguous three-hour windows. Choose the highest score;
-   tied windows choose the earliest. Partial days may still have a complete window.
+5. Independently evaluate contiguous three-hour windows. Skip any window with an hour limited
+   to Poor (19), then choose the highest score. Tied windows, common when a limit holds every
+   hour at 59, prefer the higher score before limits and then the earliest. When only
+   such Poor windows exist there is no best window. Partial days may still have a complete window.
 
 Sea temperature and wave height are optional, independently: absent, invalid or
 inapplicable values earn no points. Beach's supported score always uses the full
@@ -27,12 +30,13 @@ inapplicable values earn no points. Beach's supported score always uses the full
 The UI distinguishes Weather only, Weather + sea, partial sea data, and coverage
 that varies by hour. These labels describe inputs, not forecast confidence.
 
-Window ratings use the same mean of capped hourly scores as day ratings, with
-interval-wide limits applied afterwards. This keeps the two ratings comparable.
+Window ratings use the same mean of capped hourly scores as day ratings and nothing else, so
+the visible hourly rows reproduce both and the best hours normally rate at least as well as the day.
 For the window's displayed factors, temperatures/clouds are averages, wind/waves/
 rain chance are maxima, and rainfall is summed. A sea summary value is shown only
-when present throughout the window; known limiting sea conditions still apply
-even if other hours lack sea data. Apply limits to the aggregates too.
+when present throughout the window; known limiting sea conditions still apply to their
+own hours even if other hours lack sea data. Aggregates can add a window warning, such as
+rain that adds up, but never lower its score.
 Cold-water/freezing/high-heat limits inspect individual air and apparent temperatures so
 an uncomfortable extreme cannot disappear into the average. Factor values are
 window summaries; points are assigned per hour, not to those displayed averages.
@@ -173,14 +177,15 @@ overcast WMO condition cannot be labelled Excellent even if every other input is
 - Visibility: >=10 km earns 100%; 5–<10 earns 80%; 3–<5 earns 50%; 1–<3
   earns 20%; below 1 km earns 0.
 
-Limits prevent a hazardous or clearly compromised hour/window from being averaged into
+Limits prevent a hazardous or clearly compromised hour from earning
 an implausibly high label. Among them: thunderstorms, freezing or severe precipitation,
 wind above 35 km/h or gusts above 60 km/h cap at Poor; fog, moderate precipitation,
 rain >=1 mm, very low visibility or gusts above 50 km/h cap at Fair; lighter rain,
 reduced visibility, cold/hot apparent temperature or gusts above 40 km/h cap at Good.
 Overcast conditions and very high UV cap at 89 (Very Good). Extreme UV caps at Good.
-The existing marine limits remain: waves >1.2 m cap Beach at Poor, waves >0.8 m cap
-at Good, and water below 16°C caps at Fair. Limits cannot improve a score; the lowest
+Waves above 0.8 m cap Beach at Good: they spoil a swim, not a sunny beach. Above 1.2 m they also
+earn no points and add a rough-waves warning (priority 2). Above 2.5 m, a very rough sea, they
+cap at Poor with a severe warning. Water below 16°C caps at Fair. Limits cannot improve a score; the lowest
 applicable cap wins.
 
 ## API alignment and limitations

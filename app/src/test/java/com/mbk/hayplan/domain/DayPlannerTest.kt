@@ -37,7 +37,7 @@ class DayPlannerTest {
     @Test fun `today ignores elapsed hours and tomorrow remains independent`() {
         val today = (8..19).map(::hour)
         val tomorrow = today.map { it.copy(time = it.time.plusDays(1)) }
-        val now = date.atTime(11, 30)
+        val now = date.atTime(11, 45)
         val current = DayPlanner.forDate(today + tomorrow, date, now, ActivityType.HIKING)
         val future = DayPlanner.forDate(today + tomorrow, date.plusDays(1), now, ActivityType.HIKING)
         assertEquals(8, current.day!!.assessedHours)
@@ -47,9 +47,42 @@ class DayPlannerTest {
     }
 
     @Test fun `day assessment is still meaningful with only two hours remaining`() {
-        val result = DayPlanner.forDate((8..19).map(::hour), date, date.atTime(17, 30), ActivityType.HIKING)
+        val result = DayPlanner.forDate((8..19).map(::hour), date, date.atTime(17, 45), ActivityType.HIKING)
         assertEquals(2, result.day!!.assessedHours)
         assertNull(result.bestWindow)
+    }
+
+    @Test fun `the hour in progress counts while twenty minutes of it remain`() {
+        val hours = (8..19).map(::hour)
+        fun firstHour(minute: Int) = DayPlanner.forDate(hours, date, date.atTime(11, minute), ActivityType.HIKING)
+            .hourly.first().time.hour
+        assertEquals(11, firstHour(40))
+        assertEquals(12, firstHour(41))
+    }
+
+    @Test fun `late afternoon light is offered until shortly before sunset`() {
+        val hours = (0..23).map { hour(it).copy(sunrise = date.atTime(8, 50), sunset = date.atTime(17, 50),
+            isDaylight = it in 9..17) }
+        fun at(hour: Int, minute: Int) =
+            DayPlanner.forDate(hours, date, date.atTime(hour, minute), ActivityType.HIKING)
+        val threeLeft = at(15, 5)
+        assertEquals(LocalTime.of(15, 0), threeLeft.bestWindow!!.start)
+        assertEquals(LocalTime.of(17, 50), threeLeft.bestWindow.end)
+        val twoLeft = at(16, 5)
+        assertEquals(listOf(16, 17), twoLeft.hourly.map { it.time.hour })
+        assertEquals(date.atTime(17, 50), twoLeft.hourly.last().end)
+        assertNotNull(twoLeft.day)
+        assertNotNull(at(17, 30).day)
+        assertEquals(DayUnavailableReason.NoHoursRemaining, at(17, 31).dayUnavailableReason)
+    }
+
+    @Test fun `a few minutes of light after the hour do not add another hour`() {
+        val hours = (0..23).map { hour(it).copy(sunrise = date.atTime(8, 0), sunset = date.atTime(18, 13),
+            isDaylight = it in 8..17) }
+        val outlook = DayPlanner.forDate(hours, date, morning, ActivityType.HIKING)
+        assertEquals((8..17).toList(), outlook.hourly.map { it.time.hour })
+        assertEquals(date.atTime(18, 0), outlook.hourly.last().end)
+        assertNotNull(outlook.day)
     }
 
     @Test fun `no daylight yields no rating or window`() {
@@ -123,9 +156,18 @@ class DayPlannerTest {
     }
 
     @Test fun `rough seas cannot be offset by pleasant weather`() {
-        val score = ActivityScorer.score(ActivityType.BEACH, listOf(hour(10).copy(waveHeightM = 1.3)))!!
+        val score = ActivityScorer.score(ActivityType.BEACH, listOf(hour(10).copy(waveHeightM = 2.6)))!!
         assertEquals(Rating.POOR, ratingFor(score.score))
-        assertTrue(score.warnings.any { it.contains("Rough waves") })
+        assertEquals(3, primaryWarning(score.warnings)!!.priority)
+        assertTrue(ForecastWarning.VERY_ROUGH_SEA in score.warnings)
+    }
+
+    @Test fun `rough waves limit a sunny beach to good and keep their warning`() {
+        listOf(1.3, 2.5).forEach { waves ->
+            val score = ActivityScorer.score(ActivityType.BEACH, listOf(hour(10).copy(waveHeightM = waves)))!!
+            assertEquals(59, score.score)
+            assertEquals(ForecastWarning.ROUGH_WAVES, primaryWarning(score.warnings))
+        }
     }
 
     @Test fun `wave boundary is inclusive and explicit`() {
@@ -202,6 +244,42 @@ class DayPlannerTest {
         }
     }
 
+    @Test fun `rain adding up over three hours does not rate the best window below its hours`() {
+        val outlook = DayPlanner.forDate((8..19).map { hour(it).copy(precipitationMm = 0.4) },
+            date, morning, ActivityType.HIKING)
+        assertEquals(59, outlook.day!!.score)
+        assertEquals(59, outlook.bestWindow!!.score)
+    }
+
+    @Test fun `equal limits do not hide the better hours`() {
+        val hours = (8..13).map { hour(it).copy(windGustsKmh = if (it == 10 || it == 11) 45.0 else 18.0,
+            cloudCoverPercent = if (it < 11) 100 else 15) }
+        val outlook = DayPlanner.forDate(hours, date, morning, ActivityType.HIKING)
+        assertEquals(LocalTime.of(11, 0), outlook.bestWindow!!.start)
+        assertTrue(outlook.bestWindow.score >= outlook.day!!.score)
+    }
+
+    @Test fun `windows held at the same limit prefer the nicer hours`() {
+        val hours = (8..16).map { hour(it).copy(waveHeightM = 1.5,
+            apparentTemperatureC = if (it in 12..14) 23.0 else 17.0) }
+        val outlook = DayPlanner.forDate(hours, date, morning, ActivityType.BEACH)
+        assertEquals(59, outlook.bestWindow!!.score)
+        assertEquals(59, outlook.day!!.score)
+        assertEquals(LocalTime.NOON, outlook.bestWindow.start)
+    }
+
+    @Test fun `the best window never includes an hour limited to poor`() {
+        val hours = (8..13).map { if (it == 9) hour(it).copy(weatherCode = 95) else hour(it) }
+        assertEquals(LocalTime.of(10, 0),
+            DayPlanner.forDate(hours, date, morning, ActivityType.HIKING).bestWindow!!.start)
+        val stormy = DayPlanner.forDate(hours.take(3), date, morning, ActivityType.HIKING)
+        assertNull(stormy.bestWindow)
+        assertEquals(WindowUnavailableReason.SEVERE_CONDITIONS, stormy.windowUnavailableReason)
+        assertNotNull(stormy.day)
+        assertEquals(RecommendedActivity.NONE,
+            DailyRecommendationPlanner.forPlace(null, stormy, false).activity)
+    }
+
     @Test fun `day and window use the same hourly basis without interval limits`() {
         val hours = listOf(
             hour(10).copy(airTemperatureC = 25.0, windSpeedKmh = 10.0),
@@ -230,14 +308,14 @@ class DayPlannerTest {
 
     @Test fun `hourly list excludes night and elapsed hours`() {
         val hours = (6..22).map { hour(it).copy(isDaylight = it in 8..19) }
-        val outlook = DayPlanner.forDate(hours, date, date.atTime(11, 30), ActivityType.HIKING)
+        val outlook = DayPlanner.forDate(hours, date, date.atTime(11, 45), ActivityType.HIKING)
         assertEquals((12..19).toList(), outlook.hourly.map { it.time.hour })
     }
 
     @Test fun `solar bounds retain unavailable edge slots for inspection`() {
         val hours = (11..13).map { hour(it).copy(sunrise = date.atTime(8, 15), sunset = date.atTime(20, 35)) }
         val outlook = DayPlanner.forDate(hours, date, morning, ActivityType.BEACH)
-        assertEquals((9..19).toList(), outlook.hourly.map { it.time.hour })
+        assertEquals((9..20).toList(), outlook.hourly.map { it.time.hour })
         assertEquals(3, outlook.hourly.count { it.evaluation != null })
     }
 

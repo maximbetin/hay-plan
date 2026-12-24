@@ -5,7 +5,7 @@
     <string name="settings">Settings</string>
     <string name="refresh">Refresh</string>
     <string name="comfort_disclaimer">Comfort forecast, not a safety guarantee · check local conditions</string>
-    <string name="no_daylight_remains">No full daylight hours left today</string>
+    <string name="no_daylight_remains">Not enough daylight left today</string>
     <string name="view_tomorrow">View tomorrow</string>
     <string name="places_ranked">Best places</string>
     <string name="show_all_places">Show all</string>
@@ -67,7 +67,7 @@
     <string name="hide_score_calculation">Hide score guide ▴</string>
     <string name="score_calculation_hiking">Day score: average of all daylight hours. Each hour combines weather factors, scaled to 100, with condition limits. Tap an hour for its breakdown.</string>
     <string name="score_calculation_beach">Day score: average of all daylight hours. Each hour combines up to 70 weather points with available sea points, out of 100, with condition limits. Tap an hour for its breakdown.</string>
-    <string name="window_calculation">Average of these three hourly scores, with any limits for the whole period applied.</string>
+    <string name="window_calculation">Average of these three hourly scores.</string>
     <string name="suitability_hiking">Town and nearby-area weather, not exact trail or elevation conditions.</string>
     <string name="suitability_coastal">Only available sea data is used. Local shelter, beach flags and currents are not assessed.</string>
     <string name="suitability_inland">Weather for outdoor leisure; pool temperatures and river conditions are not assessed.</string>

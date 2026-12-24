@@ -210,13 +210,13 @@ internal fun updatedLabel(updatedAt: Instant, strings: UiStrings, zone: ZoneId):
     updatedAt.atZone(zone).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ENGLISH)))
 
 /**
- * True when the best window is the whole assessed period with the same score, which only happens
- * for the last daylight hours of today. Period limits can still lower the window below the day.
+ * True when the best window is the whole assessed period, which only happens for the last
+ * daylight hours of today.
  */
 internal fun windowCoversAllHours(outlook: ActivityOutlook): Boolean {
     val window = outlook.bestWindow ?: return false
     val first = outlook.hourly.firstOrNull()?.time ?: return false
-    val last = outlook.hourly.last().time.plusHours(1)
+    val last = outlook.hourly.last().end
     return window.start == first.toLocalTime() && window.end == last.toLocalTime() &&
         window.score == outlook.day?.score
 }

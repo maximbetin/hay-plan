@@ -38,6 +38,7 @@ internal class UiStrings(val language: AppLanguage) {
     fun windowUnavailable(reason: WindowUnavailableReason?): String = when (reason) {
         null -> ""
         WindowUnavailableReason.NO_COMPLETE_WINDOW -> invoke("No complete three-hour window")
+        WindowUnavailableReason.SEVERE_CONDITIONS -> invoke("Severe conditions in every three-hour window")
     }
     operator fun invoke(english: String): String {
         if (language == AppLanguage.ENGLISH) return english
@@ -106,14 +107,16 @@ internal class UiStrings(val language: AppLanguage) {
             "Partly cloudy" to "Sol y nubes", "Overcast" to "Nublado", "Fog" to "Niebla",
             "Drizzle" to "Llovizna", "Rain showers" to "Chubascos", "Snow" to "Nieve",
             "Snow showers" to "Chubascos de nieve", "Thunderstorm" to "Tormenta", "Mixed conditions" to "Tiempo variable",
-            "No forecast for this date." to "No hay previsión para esta fecha.", "No hours remaining." to "Ya no quedan horas completas de luz.",
+            "No forecast for this date." to "No hay previsión para esta fecha.", "No hours remaining." to "Ya no queda luz suficiente.",
             "Daylight times unavailable for this date." to "No están disponibles las horas de luz para esta fecha.",
             "No complete three-hour window" to "No hay una franja completa de tres horas",
+            "Severe conditions in every three-hour window" to "Todas las franjas de tres horas tienen condiciones adversas",
             "Weather forecast unavailable." to "No hay previsión del tiempo.",
             "Beach weather unavailable · using town weather" to "No hay previsión para la playa · se usa el tiempo de la localidad",
             "Sea forecast unavailable · using weather only" to "No hay datos del mar · se usa solo el tiempo",
             "Couldn't load forecasts. Try Refresh." to "No se han podido cargar las previsiones. Pulsa Actualizar.",
             "Couldn't refresh forecasts. Please try again." to "No se ha podido actualizar. Inténtalo de nuevo.",
+            "Very rough sea." to "Mar muy agitado.",
             "Rough waves." to "Olas fuertes.",
             "Choppy waves." to "Mar movido.",
             "Cold water." to "Agua fría.",

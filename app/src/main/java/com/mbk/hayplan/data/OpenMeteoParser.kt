@@ -1,6 +1,7 @@
 package com.mbk.hayplan.data
 
 import com.mbk.hayplan.domain.HourlyConditions
+import com.mbk.hayplan.domain.hasUsableLight
 import org.json.JSONObject
 import org.json.JSONArray
 import java.time.LocalDateTime
@@ -46,9 +47,9 @@ object OpenMeteoParser {
         }.orEmpty()
         return times.mapIndexed { i, time ->
             val (sunrise, sunset) = sun[time.toLocalDate().toString()] ?: (null to null)
-            // An entire hour must fit before sunset, not just its starting instant.
+            // The hour of sunset counts only while enough of it is still light.
             val daylight = sunrise != null && sunset != null &&
-                !time.isBefore(sunrise) && !time.plusHours(1).isAfter(sunset)
+                !time.isBefore(sunrise) && hasUsableLight(time, time, sunset)
             // Open-Meteo precipitation describes the PRECEDING hour. Shift its
             // timestamp so the value at 12:00 describes our 11:00–12:00 slot.
             val next = if (times.getOrNull(i + 1) == time.plusHours(1)) i + 1 else -1

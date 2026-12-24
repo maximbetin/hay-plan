@@ -65,7 +65,7 @@ object ActivityScorer {
                 val waves = hours.mapNotNull { it.waveHeightM?.takeIf { v -> v.isFinite() && v >= 0 } }
                 if (waves.size == hours.size) {
                     val highest = waves.max()
-                    factor("Waves", "${decimal(highest, 0.4, 0.7, 0.8, 1.0, 1.2)} m", "Highest", when {
+                    factor("Waves", "${decimal(highest, 0.4, 0.7, 0.8, 1.0, 1.2, 2.5)} m", "Highest", when {
                         highest <= 0.4 -> 18
                         highest <= 0.7 -> 13
                         highest <= 1.0 -> 7
@@ -81,7 +81,9 @@ object ActivityScorer {
                 factor("Humidity", "$humidity%", "Average", humidityPoints(humidity, 5), 5)
                 factor("Visibility", visibility(visibility), "Lowest", visibilityPoints(visibility, 5), 5)
                 // Known limiting conditions still apply even when other hours lack sea values.
-                if (waves.any { it > 1.2 }) limit(19, ForecastWarning.ROUGH_WAVES)
+                // Rough water spoils a swim, not a sunny beach; only a very rough sea rules the visit out.
+                if (waves.any { it > 2.5 }) limit(19, ForecastWarning.VERY_ROUGH_SEA)
+                else if (waves.any { it > 1.2 }) limit(59, ForecastWarning.ROUGH_WAVES)
                 else if (waves.any { it > 0.8 }) limit(59, ForecastWarning.CHOPPY_WAVES)
                 if (water.any { it < 16 }) {
                     limit(39, ForecastWarning.COLD_WATER)

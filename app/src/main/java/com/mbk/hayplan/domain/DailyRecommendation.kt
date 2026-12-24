@@ -29,9 +29,13 @@ object DailyRecommendationPlanner {
             coastalWeatherAvailable && beach?.bestWindow.isRecommendedBeach() ->
                 PlaceRecommendation(RecommendedActivity.BEACH, beach?.bestWindow)
             walk.bestWindow.isRecommendedWalk() -> PlaceRecommendation(RecommendedActivity.WALK, walk.bestWindow)
-            beach?.bestWindow == null && walk.bestWindow == null -> PlaceRecommendation(RecommendedActivity.UNAVAILABLE)
+            beach.hasNoForecast() && walk.hasNoForecast() -> PlaceRecommendation(RecommendedActivity.UNAVAILABLE)
             else -> PlaceRecommendation(RecommendedActivity.NONE)
         }
+
+    /** A known but severe forecast is a clear "no", not missing data. */
+    private fun ActivityOutlook?.hasNoForecast(): Boolean = this?.bestWindow == null &&
+        this?.windowUnavailableReason != WindowUnavailableReason.SEVERE_CONDITIONS
 
     private fun BestWindow?.isRecommendedBeach(): Boolean = this != null &&
         score >= 60 && marineCoverage == MarineCoverage.FULL && !hasBlockingWarning()

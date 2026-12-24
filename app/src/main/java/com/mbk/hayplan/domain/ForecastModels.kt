@@ -77,7 +77,26 @@ data class DayRating(
     val warningPeriods: List<ForecastWarningPeriod> = emptyList(),
 )
 
-data class HourlyAssessment(val time: LocalDateTime, val evaluation: ConditionsScore?)
+/** [end] is the end of the hour, or sunset when that comes first. */
+data class HourlyAssessment(
+    val time: LocalDateTime,
+    val evaluation: ConditionsScore?,
+    val end: LocalDateTime = time.plusHours(1),
+)
+
+/** An hour counts while at least this much of its daylight is still ahead. */
+private const val MINIMUM_LIGHT_MINUTES = 20L
+
+/** When the hour starting at [start] stops being useful: its own end or sunset. */
+internal fun lightEnd(start: LocalDateTime, sunset: LocalDateTime?): LocalDateTime =
+    start.plusHours(1).let { if (sunset != null && sunset.isBefore(it)) sunset else it }
+
+/** True when enough daylight remains in the hour starting at [start], seen from [now]. */
+internal fun hasUsableLight(start: LocalDateTime, now: LocalDateTime, sunset: LocalDateTime?): Boolean =
+    !maxOf(start, now).plusMinutes(MINIMUM_LIGHT_MINUTES).isAfter(lightEnd(start, sunset))
+
+internal fun HourlyConditions.isUsableAt(now: LocalDateTime): Boolean =
+    isDaylight && hasUsableLight(time, now, sunset)
 
 sealed interface DayUnavailableReason {
     data object NoForecast : DayUnavailableReason
@@ -86,7 +105,7 @@ sealed interface DayUnavailableReason {
     data class Incomplete(val ratedHours: Int, val expectedHours: Int) : DayUnavailableReason
 }
 
-enum class WindowUnavailableReason { NO_COMPLETE_WINDOW }
+enum class WindowUnavailableReason { NO_COMPLETE_WINDOW, SEVERE_CONDITIONS }
 
 data class BestWindow(
     val start: LocalTime,
@@ -117,7 +136,8 @@ fun ratingFor(score: Int): Rating = when {
 
 /** Pick the warning that is most important to show when space permits only one. */
 enum class ForecastWarning(val message: String, val priority: Int) {
-    ROUGH_WAVES("Rough waves.", 3),
+    VERY_ROUGH_SEA("Very rough sea.", 3),
+    ROUGH_WAVES("Rough waves.", 2),
     CHOPPY_WAVES("Choppy waves.", 1),
     COLD_WATER("Cold water.", 2),
     VERY_STRONG_WIND("Very strong wind.", 3),
@@ -152,10 +172,11 @@ enum class ForecastWarning(val message: String, val priority: Int) {
         HEAVY_RAIN_OR_SNOW -> 90
         VERY_STRONG_GUSTS -> 85
         VERY_STRONG_WIND -> 80
-        ROUGH_WAVES -> 75
+        VERY_ROUGH_SEA -> 75
         EXTREME_HEAT, FREEZING_TEMPERATURES -> 60
         VERY_LOW_VISIBILITY, FOG -> 55
         HEAVY_RAIN -> 50
+        ROUGH_WAVES -> 48
         STRONG_GUSTS -> 45
         COLD_WATER -> 40
         EXTREME_UV -> 35

@@ -25,12 +25,13 @@ class OpenMeteoParserTest {
     """.trimIndent()
 
     @Test
-    fun `window must fit fully between sunrise and sunset`() {
+    fun `the hour of sunset counts only with enough light left`() {
         val hours = OpenMeteoParser.weather(weather)
         assertFalse(hours[0].isDaylight)
         assertTrue(hours[1].isDaylight)
         assertTrue(hours[3].isDaylight)
-        assertFalse(hours[4].isDaylight)
+        assertTrue(hours[4].isDaylight) // 35 minutes until sunset.
+        assertFalse(OpenMeteoParser.weather(weather.replace("20:35", "20:13")).last().isDaylight)
     }
 
     @Test

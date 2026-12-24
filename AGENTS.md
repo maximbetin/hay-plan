@@ -10,9 +10,12 @@
 ## Behavioral contracts
 
 - `docs/SCORING.md` is the scoring contract. Update it with any calculation change.
-- Day scores average every expected complete daylight-hour score. Missing required
+- An hour counts with at least 20 minutes of usable light: before sunset and, today, still ahead.
+- Day scores average every expected daylight-hour score. Missing required
   weather data invalidates the full-day rating; do not average only known hours.
-- The best three-hour window is independent of the day rating and chooses the earliest tie.
+- The best three-hour window is independent of the day rating. Its score is the plain mean of its hourly
+  scores and it never includes an hour limited to Poor; ties prefer the better score before limits, then the earliest.
+- Rough waves (over 1.2 m) limit Beach to Good with a warning; only a very rough sea (over 2.5 m) is severe.
 - Open-Meteo precipitation probability, precipitation, and gusts describe the preceding
   hour and are deliberately shifted in `OpenMeteoParser`.
 - Join weather and marine data by timestamp, never array position or extrapolation.
@@ -71,7 +74,7 @@ $env:GRADLE_USER_HOME='C:\Users\MBK\hay-plan\.gradle'
 .\gradlew.bat --no-daemon --console=plain testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug assembleRelease
 ```
 
-- Current baseline: 125 JVM tests and 5 instrumented Compose tests, zero failures; Android lint reports no issues.
+- Current baseline: 145 JVM tests and 5 instrumented Compose tests, zero failures; Android lint reports no issues.
 - `compileDebugAndroidTestKotlin` only compiles the Compose tests. Run `connectedDebugAndroidTest`
   when an emulator or phone is available (the `Pixel_10` AVD on Android 16 works; Espresso is pinned
   to 3.7 because the transitive 3.5 crashes its idle check there).

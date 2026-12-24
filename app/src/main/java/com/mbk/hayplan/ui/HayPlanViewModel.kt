@@ -9,6 +9,7 @@ import com.mbk.hayplan.data.*
 import com.mbk.hayplan.domain.ActivityOutlook
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.DayPlanner
+import com.mbk.hayplan.domain.isUsableAt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ data class HayPlanUiState(
         val daylightLeftToday = localPlaces.any { place ->
             val localTime = LocalDateTime.ofInstant(instant, place.location.zone)
             fun hasHour(data: ActivityForecastData) = data.hours.any {
-                it.time.toLocalDate() == today && it.isDaylight && !it.time.isBefore(localTime)
+                it.time.toLocalDate() == today && it.isUsableAt(localTime)
             }
             hasHour(place.weather) || hasHour(place.beach)
         }

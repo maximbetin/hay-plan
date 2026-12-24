@@ -54,7 +54,7 @@ internal fun DaylightConditions(summary: DayWeatherSummary, activity: ActivityTy
 @Composable
 internal fun ShortDay(outlook: ActivityOutlook, precision: ScorePrecision) {
     if (outlook.day == null || outlook.hourly.size !in 1..2 || precision == ScorePrecision.HIDDEN) return
-    val range = timeRange(outlook.hourly.first().time.toLocalTime(), outlook.hourly.last().time.plusHours(1).toLocalTime())
+    val range = timeRange(outlook.hourly.first().time.toLocalTime(), outlook.hourly.last().end.toLocalTime())
     Text(localizedString(R.string.short_day, range), style = MaterialTheme.typography.titleSmall)
 }
 

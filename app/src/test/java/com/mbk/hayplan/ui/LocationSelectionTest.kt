@@ -82,7 +82,7 @@ class LocationSelectionTest {
         val beach = forecast(lasPalmas).weather
         val place = LocationForecast(lasPalmas, ActivityForecastData(), beach)
         val state = HayPlanUiState(forecasts = listOf(place), area = PlaceArea.GRAN_CANARIA)
-            .atTime(Instant.parse("2026-09-03T10:30:00Z")).planned()
+            .atTime(Instant.parse("2026-09-03T10:45:00Z")).planned()
         assertEquals(date, state.selectedDate)
         val outlook = state.plan!!.outlooks.getValue(lasPalmas.id)
         assertEquals(date.atTime(12, 0), outlook.hourly.single().time)
@@ -202,7 +202,7 @@ class LocationSelectionTest {
 
     @Test fun `Tenerife uses island time while mainland comparisons use Madrid`() {
         val island = LocationCatalog.locations.single { it.id == "tenerife" }
-        val instant = Instant.parse("2026-09-03T10:30:00Z")
+        val instant = Instant.parse("2026-09-03T10:45:00Z")
         assertEquals(PlaceArea.GRAN_CANARIA.zone, island.zone)
         val state = HayPlanUiState(forecasts = listOf(forecast(island)), area = PlaceArea.SPAIN)
             .atTime(instant).planned()
@@ -282,6 +282,9 @@ class LocationSelectionTest {
         assertEquals(listOf(date, date.plusDays(1)), afterSunset.dates)
         val morning = date.atTime(9, 0).atZone(LocationCatalog.zone).toInstant()
         assertEquals(date, HayPlanUiState(forecasts = forecasts).atTime(morning).selectedDate)
+        // The last hour is still today's plan while it is in progress.
+        val lastHour = date.atTime(12, 30).atZone(LocationCatalog.zone).toInstant()
+        assertEquals(date, HayPlanUiState(forecasts = forecasts).atTime(lastHour).selectedDate)
         // An explicit choice of today is kept even after sunset.
         assertEquals(date, HayPlanUiState(forecasts = forecasts, selectedDate = date).atTime(evening).selectedDate)
     }
