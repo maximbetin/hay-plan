@@ -25,7 +25,7 @@ Places show a rating word and the warmest it feels; exact heuristic scores appea
 
 **Gran Canaria and Tenerife** use Canary Islands time. On phones set to Atlantic/Canary it is the default area until you pick another one.
 Walk includes Tejeda, Artenara, Teror, Firgas, Fataga, Santa Lucía de Tirajana, Agüimes, Valsequillo,
-Santa Brígida, Vega de San Mateo and the ten coastal locations below.
+Santa Brígida, Vega de San Mateo and the twelve coastal locations below.
 
 | Walk | Beach |
 | --- | --- |
@@ -36,6 +36,8 @@ Santa Brígida, Vega de San Mateo and the ten coastal locations below.
 | La Aldea de San Nicolás | La Aldea |
 | Puerto de Mogán | Playa de Mogán |
 | Arguineguín | Las Marañuelas |
+| Maspalomas | Playa de Maspalomas |
+| Playa del Inglés | Playa del Inglés |
 | Arinaga | Playa de Arinaga |
 | Ingenio | El Burrero |
 | Telde | Melenara |

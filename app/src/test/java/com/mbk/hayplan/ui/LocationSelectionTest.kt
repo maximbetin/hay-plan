@@ -38,8 +38,8 @@ class LocationSelectionTest {
 
     @Test fun `island list only ranks eligible island places and keeps area across activities`() {
         val island = LocationCatalog.locations.filter { it.area == PlaceArea.GRAN_CANARIA }
-        assertEquals(20, island.size)
-        assertEquals(10, island.count { it.coast != null })
+        assertEquals(22, island.size)
+        assertEquals(12, island.count { it.coast != null })
         assertEquals("Las Canteras", lasPalmas.coast!!.name)
         island.flatMap { listOfNotNull(it.coordinates, it.coast?.coordinates) }.forEach {
             assertTrue(it.latitude in 27.70..28.20 && it.longitude in -15.85..-15.35)
