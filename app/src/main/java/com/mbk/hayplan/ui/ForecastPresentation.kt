@@ -5,37 +5,82 @@ import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.HourlyConditions
 import com.mbk.hayplan.domain.HourlyAssessment
 import com.mbk.hayplan.domain.MarineCoverage
-import com.mbk.hayplan.domain.DayUnavailableReason
+import com.mbk.hayplan.domain.ForecastWarning
+import com.mbk.hayplan.domain.ForecastWarningPeriod
+import com.mbk.hayplan.domain.primaryWarningPeriod
 import com.mbk.hayplan.domain.Rating
-import com.mbk.hayplan.domain.ratingFor
 import com.mbk.hayplan.data.HayPlanLocation
 import java.time.ZoneId
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
 internal data class WeatherValue(val label: String, val value: String)
-internal data class DayWeatherSummary(
-    val headline: String,
-    val values: List<WeatherValue>,
-    val clouds: String,
-    val wind: String,
-    val visibility: String,
-    val sea: SeaSummary?,
+
+/** The weather in one picture, worst first where it matters. */
+internal enum class Sky { STORM, SNOW, RAIN, FOG, CLOUDY, PARTLY, SUN }
+
+/** What a glance needs: a picture, the warmest it feels, and whether rain or wind get in the way. */
+internal data class WeatherGlance(
+    val sky: Sky,
+    val feels: Int,
+    val rainChance: Int,
+    val dry: Boolean,
+    val windKmh: Double,
+    val waterC: Double?,
+    val wavesM: Double?,
 )
 
-internal data class SeaSummary(val water: String, val waves: String)
-
-internal fun dayWeatherHeadline(summary: DayWeatherSummary, language: AppLanguage): String {
-    if (language == AppLanguage.ENGLISH) return summary.headline
-    val strings = UiStrings(language)
-    fun value(label: String) = strings(summary.values.first { it.label == label }.value)
-    return "Sensación ${value("Feels like")} · Prob. lluvia ${value("Rain chance")}\n" +
-        "Rachas ${value("Wind gusts")} · Nubes ${value("Cloud cover")}"
+/** Null when any assessed hour lacks data, rather than describing only the known ones. */
+internal fun weatherGlance(slots: List<HourlyAssessment>, hours: List<HourlyConditions>): WeatherGlance? {
+    if (slots.isEmpty() || slots.any { it.evaluation == null }) return null
+    val times = slots.mapTo(HashSet()) { it.time }
+    val known = hours.filter { it.time in times }.distinctBy { it.time }
+    if (known.size != slots.size) return null
+    fun all(read: (HourlyConditions) -> Double?) =
+        known.mapNotNull { read(it)?.takeIf(Double::isFinite) }.takeIf { it.size == known.size }
+    val rain = all { it.precipitationMm } ?: return null
+    val chance = known.maxOf { it.precipitationProbabilityPercent ?: return null }
+    val clouds = known.map { it.cloudCoverPercent ?: return null }.average()
+    val codes = known.map { it.weatherCode ?: return null }
+    val wetHours = known.count { requireNotNull(it.precipitationMm) >= 0.3 || requireNotNull(it.precipitationProbabilityPercent) >= 60 }
+    fun mostly(count: Int) = count * 3 >= known.size
+    val sky = when {
+        codes.any { it >= 95 } -> Sky.STORM
+        mostly(codes.count { it in 71..77 || it in 85..86 }) -> Sky.SNOW
+        mostly(wetHours) || rain.sum() >= 2 -> Sky.RAIN
+        codes.count { it == 45 || it == 48 } * 2 >= known.size -> Sky.FOG
+        clouds > 75 -> Sky.CLOUDY
+        clouds > 30 -> Sky.PARTLY
+        else -> Sky.SUN
+    }
+    return WeatherGlance(sky, (all { it.apparentTemperatureC } ?: return null).max().roundToInt(), chance,
+        chance <= 15 && rain.sum() < 0.1, (all { it.windSpeedKmh } ?: return null).max(),
+        all { it.seaTemperatureC }?.average(), all { it.waveHeightM }?.max())
 }
+
+/** The day's main warning. An overcast sky is left out because its picture already says so. */
+internal fun glanceWarning(outlook: ActivityOutlook): ForecastWarningPeriod? =
+    primaryWarningPeriod(outlook.warningPeriods.filter { it.warning != ForecastWarning.OVERCAST })
+
+/** Every warning that could change the plan, or the main one when none is that important. */
+internal fun detailWarnings(outlook: ActivityOutlook): List<ForecastWarningPeriod> =
+    outlook.warningPeriods.filter { it.warning.priority >= 2 }.ifEmpty { listOfNotNull(glanceWarning(outlook)) }
+
+/** The hours worth going for: the best three when they are Good, or what is left of a good late afternoon. */
+internal fun bestHours(outlook: ActivityOutlook): String? {
+    outlook.bestWindow?.let { return if (it.rating >= Rating.GOOD) hourRange(it.start, it.end) else null }
+    val day = outlook.day ?: return null
+    if (day.rating < Rating.GOOD || outlook.hourly.size !in 1..2) return null
+    return hourRange(outlook.hourly.first().time.toLocalTime(), outlook.hourly.last().end.toLocalTime())
+}
+
+/** "14–17 h", or full times when an end falls between hours, as sunset does. */
+internal fun hourRange(start: LocalTime, end: LocalTime): String =
+    if (start.minute == 0 && end.minute == 0) "${start.hour}–${end.hour} h" else timeRange(start, end)
 
 internal fun formatDate(
     date: LocalDate,
@@ -66,7 +111,7 @@ internal fun forecastContextLabel(
 }
 
 /** Describe exactly the daylight slots being assessed, never just their known subset. */
-internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyConditions>, coastal: Boolean = true): DayWeatherSummary? {
+internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyConditions>, coastal: Boolean = true): List<WeatherValue>? {
     if (outlook.hourly.isEmpty()) return null
     val byTime = hours.associateBy { it.time }
     val slots = outlook.hourly.map { byTime[it.time] }
@@ -98,11 +143,7 @@ internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyCondi
         ?.let { "${number(it.min() / 1_000)} km min" } ?: "Unknown"
     val uv = values { it.uvIndex?.takeIf { v -> v >= 0 } }
         ?.let { "${number(it.max())} max" } ?: "Unknown"
-    val sea = if (outlook.activity == ActivityType.BEACH && coastal) SeaSummary(
-        range(values { it.seaTemperatureC }),
-        values { it.waveHeightM?.takeIf { v -> v >= 0 } }?.let { "${number(it.max())} m max" } ?: "Unknown",
-    ) else null
-    val details = buildList {
+    return buildList {
         add(WeatherValue("Air temperature", air))
         add(WeatherValue("Feels like", feels))
         add(WeatherValue("Wind", wind))
@@ -113,63 +154,16 @@ internal fun dayWeatherSummary(outlook: ActivityOutlook, hours: List<HourlyCondi
         add(WeatherValue("Humidity", humidity))
         add(WeatherValue("Visibility", visibility))
         add(WeatherValue("UV index", uv))
-        if (sea != null) {
-            add(WeatherValue("Water temperature", sea.water))
-            add(WeatherValue("Waves", sea.waves))
+        if (outlook.activity == ActivityType.BEACH && coastal) {
+            add(WeatherValue("Water temperature", range(values { it.seaTemperatureC })))
+            add(WeatherValue("Waves",
+                values { it.waveHeightM?.takeIf { v -> v >= 0 } }?.let { "${number(it.max())} m max" } ?: "Unknown"))
         }
     }
-    return DayWeatherSummary("Feels $feels · Rain chance $chance\nGusts $gusts · Clouds $clouds",
-        details, clouds, wind, visibility, sea)
 }
 
-internal fun cardConditions(summary: DayWeatherSummary?, activity: ActivityType, coastal: Boolean,
-                            language: AppLanguage = AppLanguage.ENGLISH): String? {
-    if (summary == null) return null
-    val strings = UiStrings(language)
-    fun value(label: String) = strings(compactValue(summary.values.first { it.label == label }.value
-        .removeSuffix(" max").removeSuffix(" avg")))
-    return if (language == AppLanguage.SPANISH && activity == ActivityType.BEACH && coastal) {
-        "Sensación ${value("Feels like")} · Agua ${value("Water temperature")} · Olas ${value("Waves")}\n" +
-            "Lluvia ${value("Rain chance")} · Rachas ${value("Wind gusts")} · Nubes ${value("Cloud cover")}"
-    } else if (language == AppLanguage.SPANISH) {
-        "Sensación ${value("Feels like")} · Lluvia ${value("Rain chance")} · Rachas ${value("Wind gusts")}\n" +
-            "Nubes ${value("Cloud cover")} · UV ${value("UV index")}"
-    } else if (activity == ActivityType.BEACH && coastal) {
-        "Feels ${value("Feels like")} · Water ${value("Water temperature")} · Waves ${value("Waves")}\n" +
-            "Rain ${value("Rain chance")} · Gusts ${value("Wind gusts")} · Clouds ${value("Cloud cover")}"
-    } else {
-        "Feels ${value("Feels like")} · Rain ${value("Rain chance")} · Gusts ${value("Wind gusts")}\n" +
-            "Clouds ${value("Cloud cover")} · UV ${value("UV index")}"
-    }
-}
-
-/** Cards round temperatures and wind to whole units; the inspection sheet keeps the decimals. */
-internal fun compactValue(value: String): String {
-    val rounded = WHOLE_UNIT_VALUE.replace(value) { match -> match.groupValues[1].toDouble().roundToInt().toString() }
-    return SAME_ENDS_RANGE.replace(rounded, "$1")
-}
-
-private val WHOLE_UNIT_VALUE = Regex("(\\d+\\.\\d+)(?=(–\\d+\\.\\d+)?(°C| km/h))")
-private val SAME_ENDS_RANGE = Regex("(\\d+)–\\1(?=°C)")
-
-internal fun forecastConfidenceLabel(date: LocalDate, today: LocalDate): String? = when {
-    isLongRangeOutlook(date, today) -> "Long-range outlook · lower confidence"
-    date.isAfter(today.plusDays(2)) -> "Later outlook · forecast may change"
-    else -> null
-}
-
-internal fun isLongRangeOutlook(date: LocalDate, today: LocalDate): Boolean =
-    date.isAfter(today.plusDays(6))
-
-internal enum class ScorePrecision { EXACT, BAND, HIDDEN }
-
-internal fun scorePrecision(date: LocalDate, today: LocalDate): ScorePrecision = when {
-    isLongRangeOutlook(date, today) -> ScorePrecision.HIDDEN
-    date.isAfter(today.plusDays(2)) -> ScorePrecision.BAND
-    else -> ScorePrecision.EXACT
-}
-
-internal fun scoreBand(score: Int): String = ratingRange(ratingFor(score))
+/** Days three to six: the forecast may still change, so places are only compared by rating. */
+internal fun isLaterOutlook(date: LocalDate, today: LocalDate): Boolean = date.isAfter(today.plusDays(2))
 
 internal fun ratingRange(rating: Rating): String = when (rating) {
     Rating.POOR -> "0–19"
@@ -179,47 +173,12 @@ internal fun ratingRange(rating: Rating): String = when (rating) {
     Rating.EXCELLENT -> "90–100"
 }
 
-// Equal-height bars within a band avoid implying meaningful one-point differences.
-internal fun scoreBandMidpoint(score: Int): Int = when (ratingFor(score)) {
-    Rating.POOR -> 10
-    Rating.FAIR -> 30
-    Rating.GOOD -> 50
-    Rating.VERY_GOOD -> 75
-    Rating.EXCELLENT -> 95
-}
-
-/** Only facts a reader could not assume: no beach, a non-town weather reference, or missing sea data. */
-internal fun sourceLabel(
-    location: HayPlanLocation,
-    activity: ActivityType,
-    coverage: MarineCoverage,
-    strings: UiStrings,
-): String? = when {
-    activity == ActivityType.BEACH && location.coast == null -> strings("Inland estimate · no beach")
-    activity == ActivityType.BEACH && coverage == MarineCoverage.FULL -> strings.seaSource(location.coast!!.name)
-    activity == ActivityType.BEACH -> strings.seaSource(location.coast!!.name, coverage)
-    location.weatherReference != null -> strings.weatherSource(location.weatherReference)
-    else -> null
-}
-
 /** Coverage worth a line inside explanations: anything other than the coastal full-data norm. */
 internal fun coverageNote(coastal: Boolean, coverage: MarineCoverage, language: AppLanguage): String? =
     if (coastal && coverage == MarineCoverage.FULL) null else beachCoverageLabel(coastal, coverage, language)
 
 internal fun updatedLabel(updatedAt: Instant, strings: UiStrings, zone: ZoneId): String = strings.updated(
     updatedAt.atZone(zone).format(DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.ENGLISH)))
-
-/**
- * True when the best window is the whole assessed period, which only happens for the last
- * daylight hours of today.
- */
-internal fun windowCoversAllHours(outlook: ActivityOutlook): Boolean {
-    val window = outlook.bestWindow ?: return false
-    val first = outlook.hourly.firstOrNull()?.time ?: return false
-    val last = outlook.hourly.last().end
-    return window.start == first.toLocalTime() && window.end == last.toLocalTime() &&
-        window.score == outlook.day?.score
-}
 
 internal fun beachCoverageLabel(
     coastal: Boolean,
@@ -228,22 +187,4 @@ internal fun beachCoverageLabel(
 ): String = if (coastal) UiStrings(language).coverage(coverage)
     else UiStrings(language)("Inland estimate · no beach")
 
-internal fun daylightHasEnded(
-    selectedDate: LocalDate,
-    now: LocalDateTime,
-    outlooks: Collection<ActivityOutlook>,
-): Boolean = selectedDate == now.toLocalDate() && outlooks.isNotEmpty() &&
-    outlooks.all { it.hourly.isEmpty() && it.dayUnavailableReason == DayUnavailableReason.NoHoursRemaining }
-
 private fun number(value: Double) = String.format(Locale.US, "%.1f", value)
-
-/** Only describe a drop if every intervening hour has a rating. */
-internal fun ActivityOutlook.firstDropAfterWindow(): HourlyAssessment? {
-    val window = bestWindow ?: return null
-    for (hour in hourly) {
-        if (hour.time.toLocalTime() < window.end) continue
-        val score = hour.evaluation?.score ?: return null
-        if (ratingFor(score) < window.rating) return hour
-    }
-    return null
-}

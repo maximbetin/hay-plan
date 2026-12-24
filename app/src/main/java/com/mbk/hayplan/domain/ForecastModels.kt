@@ -85,7 +85,7 @@ data class HourlyAssessment(
 )
 
 /** An hour counts while at least this much of its daylight is still ahead. */
-private const val MINIMUM_LIGHT_MINUTES = 20L
+internal const val MINIMUM_LIGHT_MINUTES = 20L
 
 /** When the hour starting at [start] stops being useful: its own end or sunset. */
 internal fun lightEnd(start: LocalDateTime, sunset: LocalDateTime?): LocalDateTime =

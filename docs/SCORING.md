@@ -55,41 +55,37 @@ Excellent 90–100. Detail views also count hours rated Good or better (score >=
 
 ## Inspecting the score
 
-The app opens on the week. The place picker groups Asturias, Gran Canaria and Spain.
-Choose a place to keep it above the comparison or select the area to return to automatic
-suggestions. The picker compares best days in Week and the selected date in day and detail
-views. Only Walk offers inland locations. Both Open-Meteo endpoints return UTC. Join by
-UTC timestamp, then convert hours and daylight bounds to local time. Update times follow
-the location. Daily notifications stay on Asturias time.
+The home screen has one area, one activity and one selected day. The day strip covers today
+through day six, scored for every location of the area, and omits today once its usable
+light has ended. On the home screen each strip day shows the best-ranked place of that day;
+inside a detail it shows that place. Only Walk lists inland locations. Both Open-Meteo
+endpoints return UTC. Join by UTC timestamp, then convert hours and daylight bounds to local
+time. Update times follow the location. Daily notifications stay on Asturias time.
 
-The first date chip returns to Week. A date opens the corresponding daily ranking.
-Inside a detail the same control changes date in place. A weekly cell opens a single
-place and date without pinning it. Back restores the originating list. The hourly table
-shows conditions at the assessed timestamp and opens the full breakdown.
+Places rank by the day score, never by the three-hour window. On days three through six they
+rank by rating band and then sea-data coverage, because one-point differences mean nothing
+that far ahead. Rankings group identical beach coordinates. The user's own place leads the
+list of its area without changing the order of the rest. The app remembers the area, that
+place and the activity. A Canary device defaults to Gran Canaria and others to Asturias.
 
-The week scores today through day six for every location. Each location's best day is
-chosen by rating band, then sea-data coverage, then the exact score where one is shown (days
-zero to two), then the earliest date, so a hidden later-day score never beats a visible one.
-The app remembers the chosen area, explicit place and activity. A Canary device defaults to
-Gran Canaria and others to Asturias. Switching activity keeps compatible places. Week shows
-both activities where applicable and distinguishes poor conditions from a lack of ratings.
-The updated time refers to the chosen or leading location. Daily rankings use the day score,
-never the three-hour window. Rankings group identical beach coordinates. Both towns remain
-available from the picker. Each comparison initially includes the top ten destinations.
-The weekly grid omits today once daylight has ended. Cells show exact scores through day
-two and rating ranges for days three through six. An exclamation mark flags a severe
-warning, including when a day cannot be rated. Weather summaries cover all assessed
-daylight hours, not just the highlighted window.
+The Now card rates the hour in progress at the user's own place, or at the best one today.
+Good or better is worth going out. It also gives the next change across that line: when a good
+spell ends or, if now is not good, the first good hour or the start of the recommended window,
+whichever comes first. An unrated hour ends what it says about the rest of the day.
 
-Today through day two display exact scores on cards and hourly rows. Days three through
-six show rating bands there; opening a calculation still reveals the exact heuristic score.
-Day seven onward hides exact scores throughout.
-The hourly rows are the exact inputs to the day average; missing expected hours
-remain visible as Unavailable. The best three-hour span is highlighted in the list.
+Best hours are the best three-hour window when it is Good or better or, with one or two
+hours of light left in a Good day, those hours. A marker in the strip flags a severe warning,
+including when a day cannot be rated. The strip and list picture (sun, cloud, rain and so on),
+the warmest apparent temperature and the rain and wind words cover all assessed daylight
+hours; a missing hour leaves them out. An overcast sky is shown by its picture, not as a warning.
+
+Lists and hourly rows show rating words. Exact scores appear only in the explanations opened
+from a detail. The hourly rows are the exact inputs to the day average; missing expected hours
+remain visible as Unavailable. Recommended hours are highlighted among them.
 When rounding a displayed factor would make it appear to sit on the wrong side of a
 scoring boundary, the value uses `<` or `>` to preserve that distinction without
 implying extra forecast precision.
-Cards and details use the same calculated outlook and best window. Each Beach hourly detail
+The list and details use the same calculated outlook and best window. Each Beach hourly detail
 shows supported points against the full profile and, when sea inputs are missing, the normalized
 known-input score as secondary context. It also shows any reductions from condition limits.
 Day summaries use the same expected daylight slots; a missing
@@ -201,11 +197,9 @@ Missing/non-finite values stay unknown. Never extrapolate marine variables into 
 Missing sunrise or sunset metadata is reported as unavailable daylight timing, not as though
 the day's daylight had already ended.
 
-Dates three through six are labelled as later outlooks that may change. Their cards, hourly
-rows, weekly chart and location ordering use rating bands rather than one-point differences;
-exact scores remain available only inside calculation details. Day seven onward is labelled
-as a lower-confidence long-range outlook and also hides best-window timing. Forecast
-conditions and warnings remain visible at every horizon. A forecast is fresh for one hour.
+Dates three through six are labelled as likely to change, and places are ordered by rating
+band rather than one-point differences. Day seven onward is not shown. Forecast conditions
+and warnings remain visible on every day shown. A forecast is fresh for one hour.
 After a failed refresh, saved data may be used with a warning for at most 12 hours.
 
 Ratings estimate comfort, not safety. UV contributes a rating limit and warning,

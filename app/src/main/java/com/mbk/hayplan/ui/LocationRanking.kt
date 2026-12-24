@@ -2,14 +2,13 @@ package com.mbk.hayplan.ui
 
 import com.mbk.hayplan.data.HayPlanLocation
 import com.mbk.hayplan.data.LocationForecast
-import com.mbk.hayplan.data.PlaceArea
 import com.mbk.hayplan.domain.ActivityOutlook
 import com.mbk.hayplan.domain.ActivityType
 import com.mbk.hayplan.domain.MarineCoverage
 import com.mbk.hayplan.domain.ratingFor
 import java.time.LocalDate
 
-internal const val VISIBLE_LOCATION_LIMIT = 10
+internal const val VISIBLE_LOCATION_LIMIT = 6
 
 // Locations rank by the day score; the best window is shown on each card but never reorders them.
 // Inland Beach estimates follow real beaches, regardless of their numerical score.
@@ -28,28 +27,15 @@ internal fun rankLocations(
         .thenBy { it.location.id },
 )
 
-/**
- * How good a day looks at a glance: its rating band, how much sea data backs it, then the exact score
- * where one is shown (days 0-2), so the sooner, more certain and visibly higher day wins; earliest on a tie.
- */
-private fun glanceOrder(today: LocalDate) = compareBy<DatedOutlook> { rankingValue(it.outlook.day?.score, coarse = true) }
-    .thenBy { coverageValue(it.outlook.day?.marineCoverage) }
-    .thenBy { point -> point.outlook.day?.score?.takeIf { scorePrecision(point.date, today) == ScorePrecision.EXACT } ?: -1 }
-    .thenByDescending { it.date }
-
-/** One location's best day of the week by [glanceOrder]. */
-internal fun bestDay(days: List<DatedOutlook>, today: LocalDate): DatedOutlook? =
-    days.filter { it.outlook.day != null }.maxWithOrNull(glanceOrder(today))
-
-/** Beach at an inland place is only an estimate: such rows sink to the bottom and never headline the week. */
+/** Beach at an inland place is only an estimate: such rows sink to the bottom. */
 internal fun noBeach(forecast: LocationForecast, activity: ActivityType) =
     activity == ActivityType.BEACH && forecast.location.coast == null
 
-/** The place picker offers every coastal place, and inland towns too when walking. */
+/** Every coastal place, and inland towns too when walking. */
 internal fun pickable(location: HayPlanLocation, activity: ActivityType) =
     location.coast != null || activity == ActivityType.HIKING
 
-/** Several towns may refer to exactly the same beach. Keep aliases available in the picker. */
+/** Several towns may refer to exactly the same beach. The user's own place wins over its aliases. */
 internal fun List<LocationForecast>.distinctDestinations(activity: ActivityType, preferred: String?): List<LocationForecast> {
     if (activity != ActivityType.BEACH) return this
     val preferredCoast = firstOrNull { it.location.id == preferred }?.location?.coast?.coordinates
@@ -57,42 +43,12 @@ internal fun List<LocationForecast>.distinctDestinations(activity: ActivityType,
         it.location.id == preferred }.distinctBy { it.location.coast?.coordinates ?: it.location.id }
 }
 
-internal fun HayPlanUiState.rankedPlaces(group: PlaceArea, forDay: Boolean = false): List<LocationForecast> {
-    val places = forecasts.filter { it.location.area == group && pickable(it.location, activity) }
-    if (forDay) {
-        val day = plan?.takeIf { it.activity == activity && it.date == planDate } ?: return emptyList()
-        return rankLocations(places, day.outlooks, activity,
-            scorePrecision(day.date, nowIn(group).toLocalDate()) != ScorePrecision.EXACT)
-    }
-    val outlooks = week?.takeIf { it.activity == activity }?.outlooks ?: return emptyList()
-    return rankLocationsForWeek(places.filter { it.location.id in outlooks }, outlooks, activity,
-        nowIn(group).toLocalDate())
+/** The area's places for one day, best first. */
+internal fun HayPlanUiState.rankedPlaces(date: LocalDate = planDate): List<LocationForecast> {
+    val outlooks = outlooksOn(date)
+    return rankLocations(forecasts.filter { it.location.id in outlooks && pickable(it.location, activity) },
+        outlooks, activity, isLaterOutlook(date, now.toLocalDate())).distinctDestinations(activity, myPlaceId)
 }
-
-internal fun rankLocationsForWeek(
-    forecasts: List<LocationForecast>,
-    week: Map<String, List<DatedOutlook>>,
-    activity: ActivityType,
-    today: LocalDate,
-): List<LocationForecast> {
-    val best = forecasts.associateWith { forecast -> week[forecast.location.id]?.let { bestDay(it, today) } }
-    return forecasts.sortedWith(compareBy<LocationForecast> { noBeach(it, activity) }
-        .thenByDescending(nullsFirst(glanceOrder(today))) { best[it] }
-        .thenBy { it.location.id })
-}
-
-internal data class WeekHighlight(val location: LocationForecast, val date: LocalDate, val outlook: ActivityOutlook)
-
-/** The single best place and day of the week by what the grid shows; ties follow [ordered]. */
-internal fun weekHighlight(
-    ordered: List<LocationForecast>,
-    week: Map<String, List<DatedOutlook>>,
-    activity: ActivityType,
-    today: LocalDate,
-): WeekHighlight? = ordered.filterNot { noBeach(it, activity) }.mapNotNull { forecast ->
-    week[forecast.location.id]?.let { bestDay(it, today) }?.let { WeekHighlight(forecast, it.date, it.outlook) }
-}.maxWithOrNull(compareBy<WeekHighlight, DatedOutlook>(glanceOrder(today)) { DatedOutlook(it.date, it.outlook) }
-    .thenBy { -ordered.indexOf(it.location) })
 
 private fun rankingValue(score: Int?, coarse: Boolean): Int = when {
     score == null -> -1

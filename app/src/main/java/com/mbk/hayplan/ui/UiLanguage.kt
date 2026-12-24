@@ -6,7 +6,6 @@ import com.mbk.hayplan.domain.MarineCoverage
 import com.mbk.hayplan.domain.Rating
 import com.mbk.hayplan.domain.ForecastWarning
 import com.mbk.hayplan.domain.DayUnavailableReason
-import com.mbk.hayplan.domain.WindowUnavailableReason
 import com.mbk.hayplan.data.ForecastIssue
 import com.mbk.hayplan.domain.ForecastWarningPeriod
 import java.time.format.DateTimeFormatter
@@ -35,11 +34,6 @@ internal class UiStrings(val language: AppLanguage) {
         else "Incomplete forecast · ${reason.ratedHours}/${reason.expectedHours} hours rated"
     }
 
-    fun windowUnavailable(reason: WindowUnavailableReason?): String = when (reason) {
-        null -> ""
-        WindowUnavailableReason.NO_COMPLETE_WINDOW -> invoke("No complete three-hour window")
-        WindowUnavailableReason.SEVERE_CONDITIONS -> invoke("Severe conditions in every three-hour window")
-    }
     operator fun invoke(english: String): String {
         if (language == AppLanguage.ENGLISH) return english
         val translated = fixed[english] ?: when {
@@ -62,10 +56,6 @@ internal class UiStrings(val language: AppLanguage) {
     }
 
     fun updated(value: String) = if (language == AppLanguage.SPANISH) "Actualizado: $value" else "Updated $value"
-    fun weatherSource(name: String) = if (language == AppLanguage.SPANISH) "Tiempo: $name" else "Weather: $name"
-    fun seaSource(name: String) = if (language == AppLanguage.SPANISH) "Mar: $name" else "Sea: $name"
-    fun seaSource(name: String, coverage: MarineCoverage) = "${seaSource(name)} · ${coverage(coverage)}"
-
     fun warningPeriod(period: ForecastWarningPeriod): String {
         val warning = invoke(period.warning).removeSuffix(".")
         return "$warning · ${period.start.format(TIME)}–${period.end.format(TIME)}"
@@ -92,8 +82,6 @@ internal class UiStrings(val language: AppLanguage) {
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val DECIMAL_POINT = Regex("(?<=\\d)\\.(?=\\d)")
         private val fixed = mapOf(
-            "Long-range outlook · lower confidence" to "Previsión a largo plazo · menor fiabilidad",
-            "Later outlook · forecast may change" to "Previsión orientativa",
             "Unknown" to "Desconocido",
             "Inland estimate · no beach" to "Opción de interior · sin playa",
             "Air temperature" to "Temperatura del aire",
@@ -109,12 +97,10 @@ internal class UiStrings(val language: AppLanguage) {
             "Snow showers" to "Chubascos de nieve", "Thunderstorm" to "Tormenta", "Mixed conditions" to "Tiempo variable",
             "No forecast for this date." to "No hay previsión para esta fecha.", "No hours remaining." to "Ya no queda luz suficiente.",
             "Daylight times unavailable for this date." to "No están disponibles las horas de luz para esta fecha.",
-            "No complete three-hour window" to "No hay una franja completa de tres horas",
-            "Severe conditions in every three-hour window" to "Todas las franjas de tres horas tienen condiciones adversas",
             "Weather forecast unavailable." to "No hay previsión del tiempo.",
             "Beach weather unavailable · using town weather" to "No hay previsión para la playa · se usa el tiempo de la localidad",
             "Sea forecast unavailable · using weather only" to "No hay datos del mar · se usa solo el tiempo",
-            "Couldn't load forecasts. Try Refresh." to "No se han podido cargar las previsiones. Pulsa Actualizar.",
+            "Couldn't load forecasts. Pull down to retry." to "No se han podido cargar las previsiones. Desliza hacia abajo para reintentar.",
             "Couldn't refresh forecasts. Please try again." to "No se ha podido actualizar. Inténtalo de nuevo.",
             "Very rough sea." to "Mar muy agitado.",
             "Rough waves." to "Olas fuertes.",

@@ -15,6 +15,7 @@ data class ActivityOutlook(
     val hourly: List<HourlyAssessment> = emptyList(),
     /** Known warning evidence remains available even when an incomplete day has no rating. */
     val warningPeriods: List<ForecastWarningPeriod> = emptyList(),
+    val sunset: LocalDateTime? = null,
 ) {
     val marineCoverage: MarineCoverage get() = MarineCoverage.combine(hourly.mapNotNull { it.evaluation?.marineCoverage })
 }
@@ -97,6 +98,7 @@ object DayPlanner {
             },
             hourly = hourly,
             warningPeriods = dayWarningPeriods,
+            sunset = sunset,
         )
     }
 

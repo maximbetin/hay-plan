@@ -75,39 +75,6 @@ class LocationRankingTest {
         assertEquals(listOf(known, unknown), rankLocations(listOf(unknown, known), outlooks))
     }
 
-    private fun day(score: Int?) = ActivityOutlook(ActivityType.HIKING,
-        score?.let { DayRating(ratingFor(it), it, 4, 4, emptyList()) }, null)
-
-    @Test fun `a location's best day is the visibly highest and the sooner, exact day on a tie`() {
-        val days = listOf(DatedOutlook(date, day(50)), DatedOutlook(date.plusDays(1), day(null)),
-            DatedOutlook(date.plusDays(2), day(70)), DatedOutlook(date.plusDays(3), day(88)))
-        // Day 3 shows only its band, so its hidden 88 never beats the 70 the user can see.
-        assertEquals(date.plusDays(2), bestDay(days, date)!!.date)
-        assertEquals(date, bestDay(listOf(DatedOutlook(date, day(65)), DatedOutlook(date.plusDays(1), day(65))), date)!!.date)
-        assertEquals(date.plusDays(1),
-            bestDay(listOf(DatedOutlook(date, day(65)), DatedOutlook(date.plusDays(1), day(80))), date)!!.date)
-        assertNull(bestDay(listOf(DatedOutlook(date, day(null))), date))
-    }
-
-    @Test fun `week rows and the highlight agree on the best place and day`() {
-        val steady = forecast("a-steady", 20.0)
-        val peak = forecast("b-peak", 20.0)
-        val none = forecast("c-none", 20.0)
-        val week = mapOf(
-            "a-steady" to listOf(DatedOutlook(date, day(62)), DatedOutlook(date.plusDays(1), day(62))),
-            "b-peak" to listOf(DatedOutlook(date, day(10)), DatedOutlook(date.plusDays(1), day(85))),
-            "c-none" to listOf(DatedOutlook(date, day(null))),
-        )
-        val ordered = rankLocationsForWeek(listOf(none, peak, steady), week, ActivityType.HIKING, date)
-        assertEquals(listOf(peak, steady, none), ordered)
-        val highlight = weekHighlight(ordered, week, ActivityType.HIKING, date)!!
-        assertSame(peak, highlight.location)
-        assertEquals(date.plusDays(1), highlight.date)
-        assertNull(weekHighlight(listOf(none), week, ActivityType.HIKING, date))
-        // These test places have no coast, so none of them may headline a Beach week.
-        assertNull(weekHighlight(ordered, week, ActivityType.BEACH, date))
-    }
-
     @Test fun `banded ranking ignores hidden point differences within a rating`() {
         val low = forecast("a-low", 20.0)
         val high = forecast("z-high", 20.0)
@@ -148,17 +115,5 @@ class LocationRankingTest {
             rankLocations(listOf(oviedo, coast), outlooks, ActivityType.BEACH))
         assertEquals(listOf(oviedo, coast),
             rankLocations(listOf(coast, oviedo), outlooks, ActivityType.HIKING))
-    }
-
-    @Test fun `week order does not promote a named town`() {
-        val gijon = forecast("gijon", 20.0)
-        val better = forecast("better", 20.0)
-        val week = mapOf(
-            "gijon" to listOf(DatedOutlook(date, day(50))),
-            "better" to listOf(DatedOutlook(date, day(70))),
-        )
-        val ranked = rankLocationsForWeek(listOf(gijon, better), week, ActivityType.HIKING, date)
-        assertEquals(listOf(better, gijon), ranked)
-        assertSame(better, weekHighlight(ranked, week, ActivityType.HIKING, date)?.location)
     }
 }
