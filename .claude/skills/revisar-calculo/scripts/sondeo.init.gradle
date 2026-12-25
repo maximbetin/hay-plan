@@ -1,0 +1,6 @@
+// Compiles the probe with the unit tests without touching the project files.
+gradle.beforeProject { project ->
+    if (project.path == ':app') project.plugins.withId('com.android.application') {
+        project.android.sourceSets.getByName('test').kotlin.directories.add(System.getenv('HAYPLAN_EXTRA_TESTS'))
+    }
+}

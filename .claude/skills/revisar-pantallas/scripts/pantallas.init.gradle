@@ -1,0 +1,16 @@
+// Adds Robolectric and the screen sources to the unit tests without touching the project files.
+gradle.beforeProject { project ->
+    if (project.path == ':app') project.plugins.withId('com.android.application') {
+        def unitTests = project.android.testOptions.unitTests
+        unitTests.includeAndroidResources = true
+        unitTests.all { test ->
+            test.maxHeapSize = '3g'
+            test.systemProperty('robolectric.pixelCopyRenderMode', 'hardware')
+        }
+        project.android.sourceSets.getByName('test').kotlin.directories.add(System.getenv('HAYPLAN_EXTRA_TESTS'))
+        ['org.robolectric:robolectric:4.18.1', 'androidx.compose.ui:ui-test-junit4',
+         'androidx.test.ext:junit:1.3.0', 'androidx.test.espresso:espresso-core:3.7.0'].each {
+            project.dependencies.add('testImplementation', it)
+        }
+    }
+}
